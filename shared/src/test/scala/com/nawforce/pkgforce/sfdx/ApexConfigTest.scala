@@ -461,60 +461,49 @@ class ApexConfigTest extends AnyFunSuite with BeforeAndAfter {
     }
   }
 
-  // forceIgnoreVersion deprecation tests - option is now deprecated and ignored
   test("forceIgnoreVersion - no warning when not present") {
-    FileSystemHelper.run(Map("sfdx-project.json" -> "{\"packageDirectories\": []}")) {
-      root: PathLike =>
-        val project = SFDXProject(root, logger)
-        assert(logger.issues.isEmpty)
-        assert(project.nonEmpty)
-        assert(project.get.apexConfig.options.isEmpty)
+    FileSystemHelper.run(
+      Map("sfdx-project.json" -> "{\"packageDirectories\": [{\"path\": \".\"}]}")
+    ) { root: PathLike =>
+      val project = SFDXProject(root, logger)
+      assert(project.nonEmpty)
+      project.get.layers(logger)
+      assert(logger.issues.isEmpty)
+      assert(project.get.apexConfig.options.isEmpty)
     }
   }
 
-  test("forceIgnoreVersion - deprecation warning when set to v1") {
+  test("forceIgnoreVersion - ignored without warning when set to v1") {
     FileSystemHelper.run(
       Map(
-        "sfdx-project.json" -> "{\"plugins\": {\"options\": {\"forceIgnoreVersion\": \"v1\"}}, \"packageDirectories\": []}"
+        "sfdx-project.json" -> "{\"plugins\": {\"options\": {\"forceIgnoreVersion\": \"v1\"}}, \"packageDirectories\": [{\"path\": \".\"}]}"
       )
     ) { root: PathLike =>
       val project = SFDXProject(root, logger)
       assert(project.nonEmpty)
       assert(project.get.apexConfig.options == Map("forceIgnoreVersion" -> "v1"))
-      // Warning is emitted when layers() is called
       project.get.layers(logger)
-      assert(
-        logger.issues.exists(i =>
-          i.diagnostic.category == WARNING_CATEGORY &&
-            i.diagnostic.message.contains("'options.forceIgnoreVersion' is deprecated")
-        )
-      )
+      assert(logger.issues.isEmpty)
     }
   }
 
-  test("forceIgnoreVersion - deprecation warning when set to v2") {
+  test("forceIgnoreVersion - ignored without warning when set to v2") {
     FileSystemHelper.run(
       Map(
-        "sfdx-project.json" -> "{\"plugins\": {\"options\": {\"forceIgnoreVersion\": \"v2\"}}, \"packageDirectories\": []}"
+        "sfdx-project.json" -> "{\"plugins\": {\"options\": {\"forceIgnoreVersion\": \"v2\"}}, \"packageDirectories\": [{\"path\": \".\"}]}"
       )
     ) { root: PathLike =>
       val project = SFDXProject(root, logger)
       assert(project.nonEmpty)
-      // Warning is emitted when layers() is called
       project.get.layers(logger)
-      assert(
-        logger.issues.exists(i =>
-          i.diagnostic.category == WARNING_CATEGORY &&
-            i.diagnostic.message.contains("'options.forceIgnoreVersion' is deprecated")
-        )
-      )
+      assert(logger.issues.isEmpty)
     }
   }
 
-  test("forceIgnoreVersion - deprecation warning with other options") {
+  test("forceIgnoreVersion - ignored without warning with other options") {
     FileSystemHelper.run(
       Map(
-        "sfdx-project.json" -> "{\"plugins\": {\"options\": {\"forceIgnoreVersion\": \"v1\", \"customOption\": \"value\"}}, \"packageDirectories\": []}"
+        "sfdx-project.json" -> "{\"plugins\": {\"options\": {\"forceIgnoreVersion\": \"v1\", \"customOption\": \"value\"}}, \"packageDirectories\": [{\"path\": \".\"}]}"
       )
     ) { root: PathLike =>
       val project = SFDXProject(root, logger)
@@ -525,14 +514,8 @@ class ApexConfigTest extends AnyFunSuite with BeforeAndAfter {
           "customOption"       -> "value"
         )
       )
-      // Warning is emitted when layers() is called
       project.get.layers(logger)
-      assert(
-        logger.issues.exists(i =>
-          i.diagnostic.category == WARNING_CATEGORY &&
-            i.diagnostic.message.contains("'options.forceIgnoreVersion' is deprecated")
-        )
-      )
+      assert(logger.issues.isEmpty)
     }
   }
 
