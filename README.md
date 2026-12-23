@@ -148,10 +148,7 @@ The recommended approach is to configure apex-ls settings under the `plugins.ape
         {"path": "generated/**"},
         {"severity": "Warning"},
         {"path": "legacy/**", "id": "missing-type"}
-      ],
-      "options": {
-        "forceIgnoreVersion": "v2"
-      }
+      ]
     }
   }
 }
@@ -171,10 +168,7 @@ For backward compatibility, the legacy configuration style is still supported:
     "unpackagedMetadata": [...],
     "externalMetadata": [...],
     "library": true,
-    "maxDependencyCount": 10,
-    "options": {
-      "forceIgnoreVersion": "v2"
-    }
+    "maxDependencyCount": 10
   }
 }
 ```
@@ -185,7 +179,6 @@ For backward compatibility, the legacy configuration style is still supported:
 
 | Option              | Values        | Default | Description                                                                                    |
 |---------------------|---------------|---------|------------------------------------------------------------------------------------------------|
-| `forceIgnoreVersion` | `"v1"`, `"v2"` | `"v2"`  | Controls which `.forceignore` implementation to use. `v2` provides exact node-ignore 5.3.2 compatibility, `v1` uses the legacy implementation. |
 | `dependencies`      | Array         | `[]`    | List of package dependencies for the project. |
 | `additionalNamespaces` | Array      | `[]`    | Additional namespaces to include in analysis. |
 | `unpackagedMetadata` | Array        | `[]`    | Unpackaged metadata directories to include. |
@@ -194,6 +187,8 @@ For backward compatibility, the legacy configuration style is still supported:
 | `maxDependencyCount` | Integer      | None    | Maximum number of dependencies allowed. |
 | `dependencyCountAliases` | Object    | `{}`    | Named aliases for `maxDependencyCount` values, referenced from the `//MaxDependencyCount(name)` comment. Nested objects create dotted keys, e.g. `group.name`. |
 | `exclude`           | Array         | `[]`    | Diagnostic reporting exclusions selected by project-relative path, severity, and/or diagnostic ID. |
+
+The language server always uses V2 for `.forceignore` files and silently ignores `forceIgnoreVersion`.
 
 The `options` section supports additional configuration options that may be added in future releases.
 
