@@ -477,6 +477,47 @@ class CompletionProviderTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  private def keywordLabels(testSrc: String): Array[String] = {
+    var labels = Array[String]()
+    FileSystemHelper.run(Map("Dummy.cls" -> "")) { root: PathLike =>
+      labels = createOrg(root)
+        .getCompletionItemsInternal(
+          root.join("Dummy.cls"),
+          line = 1,
+          offset = testSrc.length,
+          testSrc
+        )
+        .filter(_.kind == "Keyword")
+        .map(_.label)
+    }
+    labels
+  }
+
+  private def stringTokenLabels(labels: Array[String]): Array[String] =
+    labels.filter(_.endsWith("tringLitera"))
+
+  test("Switch when completions do not offer string tokens") {
+    Seq("when ", "when 'a', ").foreach { when =>
+      val labels = keywordLabels(s"public class Dummy { void f(String a) { switch on a { $when")
+      assert(stringTokenLabels(labels).isEmpty)
+      assert(labels.contains("null"))
+      assert(labels.contains("else") == (when == "when "))
+    }
+  }
+
+  test("Annotation value completions do not offer string tokens") {
+    Seq(
+      "@RestResource(urlMapping= ",
+      "public class Dummy { @AuraEnabled(cacheable= ",
+      "public class Dummy { @SuppressWarnings( ",
+      "public class Dummy { void f() { @SuppressWarnings( "
+    ).foreach { testSrc =>
+      val labels = keywordLabels(testSrc)
+      assert(stringTokenLabels(labels).isEmpty)
+      assert(labels.contains("null"))
+    }
+  }
+
   test("Class Declaration Completions") {
     FileSystemHelper.run(Map("Dummy.cls" -> "")) { root: PathLike =>
       val org     = createOrg(root)

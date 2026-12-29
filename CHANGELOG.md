@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `\s` escape in Apex strings, line continuations in `'''` literals, the `\_` and `\%` escapes
   in SOQL `LIKE` patterns, and Apex escapes or a leading comment in the search string of
   `[FIND '...']` no longer report syntax errors (#624)
+- Completions after `when` in a `switch` and in annotation values no longer offer string literals as
+  mangled keywords such as `tringLitera` (#624)
 
 ## [6.4.0] - 2026-10-22
 

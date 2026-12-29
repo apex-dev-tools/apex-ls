@@ -31,15 +31,14 @@ object StringTokens {
   private val multiline: Set[Int] =
     Set(ApexLexer.MultilineStringLiteral, ApexLexer.InvalidMultilineStringLiteral)
 
+  val all: Set[Int] = singleQuoted ++ multiline
+
   def isSingleQuoted(token: Token): Boolean = singleQuoted.contains(token.getType)
 
   /** Text, including quotes, of the string held by a literal context, valid or not. */
   def textOf(literal: ParserRuleContext): Option[String] = {
     CodeParser.toScala(literal.children).collectFirst {
-      case node: TerminalNode if isString(node.getSymbol) => node.getText
+      case node: TerminalNode if all.contains(node.getSymbol.getType) => node.getText
     }
   }
-
-  private def isString(token: Token): Boolean =
-    isSingleQuoted(token) || multiline.contains(token.getType)
 }

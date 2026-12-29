@@ -23,6 +23,7 @@ import com.nawforce.apexlink.types.core._
 import com.nawforce.pkgforce.documents.{ApexClassDocument, ApexTriggerDocument, MetadataDocument}
 import com.nawforce.pkgforce.names.TypeName
 import com.nawforce.pkgforce.path.PathLike
+import com.nawforce.runtime.parsers.StringTokens
 import com.vmware.antlr4c3.CodeCompletionCore
 import io.github.apexdevtools.apexparser.{ApexLexer, ApexParser}
 import org.antlr.v4.runtime.Token
@@ -465,7 +466,7 @@ object CompletionProvider {
     ApexLexer.URSHIFT_ASSIGN,
     ApexLexer.ATSIGN,
     ApexLexer.INSTANCEOF
-  )
+  ) ++ StringTokens.all.map(Integer.valueOf(_))
   final val preferredRules: Set[Integer] =
     Set[Integer](ApexParser.RULE_typeRef, ApexParser.RULE_primary, ApexParser.RULE_creator)
 }
