@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated apex-parser to 6.0.0-beta.1, which matches Salesforce more closely on strings and query
+  values. Source that Salesforce rejects is now reported as a syntax error for a raw line break in
+  an Apex string or `FIND` search string, a `'''` literal or a rejected escape in a SOQL or SOSL
+  value, a bracketed list after an operator other than `IN`, `NOT IN`, `INCLUDES` or `EXCLUDES`, a
+  subquery after an operator other than `IN` or `NOT IN`, a form feed between tokens, and a `'''`
+  literal whose opening quotes are followed by a bare CR (#624)
+- A string with an invalid escape is now reported once, without the unrelated errors that used to
+  follow it, and is still treated as a `String`. A string that is never closed is reported as
+  "Unterminated string literal" rather than as an invalid escape (#624)
+
+### Fixed
+
+- The `\s` escape in Apex strings, line continuations in `'''` literals, the `\_` and `\%` escapes
+  in SOQL `LIKE` patterns, and Apex escapes or a leading comment in the search string of
+  `[FIND '...']` no longer report syntax errors (#624)
+
 ## [6.4.0] - 2026-10-22
 
 ### Added

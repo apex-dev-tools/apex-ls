@@ -20,7 +20,7 @@ import com.nawforce.apexlink.org.Referenceable
 import com.nawforce.apexlink.types.core.TypeDeclaration
 import com.nawforce.pkgforce.names.TypeName
 import com.nawforce.pkgforce.parsers.ENUM_NATURE
-import com.nawforce.runtime.parsers.CodeParser
+import com.nawforce.runtime.parsers.{CodeParser, StringTokens}
 import io.github.apexdevtools.apexparser.ApexParser.{
   SwitchStatementContext,
   WhenControlContext,
@@ -75,14 +75,7 @@ object WhenLiteral {
             WhenLongLiteral(negate, text.substring(0, text.length - 1))
           })
       )
-      .orElse(
-        Option(literal.StringLiteral())
-          .map(l => WhenStringLiteral(Option(l).map(_.getText).getOrElse("")))
-      )
-      .orElse(
-        Option(literal.MultilineStringLiteral())
-          .map(l => WhenStringLiteral(Option(l).map(_.getText).getOrElse("")))
-      )
+      .orElse(StringTokens.textOf(literal).map(WhenStringLiteral))
       .orElse(
         Option(literal.qualifiedName())
           .flatMap(qn => {

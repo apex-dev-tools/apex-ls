@@ -19,6 +19,7 @@ import com.nawforce.apexlink.types.core.TypeDeclaration
 import com.nawforce.apexlink.types.platform.PlatformTypes
 import com.nawforce.pkgforce.names.Name
 import com.nawforce.pkgforce.path.PathLocation
+import com.nawforce.runtime.parsers.StringTokens
 import io.github.apexdevtools.apexparser.ApexParser.LiteralContext
 
 sealed abstract class Literal {
@@ -150,11 +151,7 @@ object Literal {
     object Long   { def unapply(c: LiteralContext): Boolean = c.LongLiteral() != null    }
     object Number { def unapply(c: LiteralContext): Boolean = c.NumberLiteral() != null  }
     object Str {
-      def unapply(c: LiteralContext): Option[String] = Option(c.StringLiteral()).map(_.getText)
-    }
-    object MultiStr {
-      def unapply(c: LiteralContext): Option[String] =
-        Option(c.MultilineStringLiteral()).map(_.getText)
+      def unapply(c: LiteralContext): Option[String] = StringTokens.textOf(c)
     }
     object Bool { def unapply(c: LiteralContext): Boolean = c.BooleanLiteral() != null }
   }
@@ -163,7 +160,6 @@ object Literal {
     case Lit.Int() | Lit.Long() => IntegerOrLongLiteral(from)
     case Lit.Number()           => DoubleOrDecimalLiteral(from)
     case Lit.Str(s)             => StringLiteral(s)
-    case Lit.MultiStr(s)        => StringLiteral(s)
     case Lit.Bool()             => BooleanLiteral
     case _                      => NullLiteral
   }

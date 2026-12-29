@@ -77,6 +77,26 @@ class LiteralTypeTest extends AnyFunSuite with Matchers with TestHelper {
     literal("'''\n'a'\n'''", TypeNames.String)
   }
 
+  test("Strings the parser reports are still typed as String") {
+    Seq("'a\nb'", "'a\\_b'", "'a\\qb'", "'a\\q\nb'", "'''\na\\qb'''").foreach { data =>
+      val result = CodeParser(Path(""), SourceData(data)).parseLiteral()
+      assert(result.issues.length == 1, data)
+      assert(Literal.construct(result.value).getType.typeName == TypeNames.String, data)
+    }
+  }
+
+  test("Reported string does not cause type errors") {
+    typeDeclaration(
+      "public class Dummy { void a() { Integer b = 'a\\_b'.length(); String c = 'a\nb'; } }"
+    )
+    assert(
+      dummyIssues ==
+        """Syntax: line 1 at 44: Invalid escape sequence '\_' in string
+          |Syntax: line 1 at 72: line breaks are not allowed in string literals
+          |""".stripMargin
+    )
+  }
+
   test("Multi-line bound string literal") {
     val aSet = Set(Name("a"))
     typeLiteral("'''\n:a\n'''") should matchPattern {
@@ -188,52 +208,61 @@ class LiteralTypeTest extends AnyFunSuite with Matchers with TestHelper {
     assert(dummyIssues.isEmpty)
   }
 
-  test("Invalid escape sequence") {
-    // Invalid escape sequences like '\q' cause lexer errors that cascade into parser errors.
-    // Both are reported as SYNTAX_CATEGORY. The lexer error contains the useful diagnostic.
-    val parser =
-      CodeParser(Path("Dummy.cls"), SourceData("public class Dummy { String a = '\\q'; }"))
-    val result       = parser.parseClass()
-    val syntaxErrors = result.issues.filter(_.diagnostic.category.name == "Syntax")
-    assert(syntaxErrors.nonEmpty, "Should have syntax errors for invalid escape")
+  private def syntaxErrors(statement: String): Seq[(Int, Int, String)] = {
+    CodeParser(Path("Dummy.cls"), SourceData(s"public class Dummy {{\n$statement\n}}"))
+      .parseClass()
+      .issues
+      .map(issue => {
+        val location = issue.diagnostic.location
+        (location.startLine, location.startPosition, issue.diagnostic.message)
+      })
+  }
+
+  private def invalidEscape(position: Int, escape: String): Seq[(Int, Int, String)] =
+    Seq((2, position, s"Invalid escape sequence '$escape' in string"))
+
+  test("Space escape is valid") {
+    assert(syntaxErrors("String a = 'a\\sb';").isEmpty)
+    assert(syntaxErrors("String a = '''\na\\sb''';").isEmpty)
+  }
+
+  test("Invalid escape sequence reports offending escape at start of string") {
+    assert(syntaxErrors("String a = '\\q';") == invalidEscape(11, "\\q"))
+    assert(syntaxErrors("String a = 'abc\\n\\\\\\q';") == invalidEscape(11, "\\q"))
+    assert(syntaxErrors("String a = 'a\\s\\_';") == invalidEscape(11, "\\_"))
+    assert(syntaxErrors("String a = '\\u000';") == invalidEscape(11, "\\u"))
+    assert(syntaxErrors("String a = '''\na\\\nb\\qc''';") == invalidEscape(11, "\\q"))
+  }
+
+  test("Invalid escape sequence in each string is reported") {
     assert(
-      syntaxErrors.exists(_.diagnostic.message.contains("Invalid escape sequence '\\q' in string"))
+      syntaxErrors("String a = '\\q' + '\\z';") ==
+        invalidEscape(11, "\\q") ++ invalidEscape(18, "\\z")
     )
   }
 
-  test("Invalid escape sequence reports offending escape") {
-    val parser =
-      CodeParser(Path("Dummy.cls"), SourceData("public class Dummy { String a = '\\n\\q'; }"))
-    val result       = parser.parseClass()
-    val syntaxErrors = result.issues.filter(_.diagnostic.category.name == "Syntax")
-    assert(syntaxErrors.nonEmpty, "Should have syntax errors for invalid escape")
+  test("Invalid escape sequence in a query") {
+    def query(where: String): Seq[(Int, Int, String)] =
+      syntaxErrors(s"Object a = [SELECT Id FROM Account WHERE $where];")
+
+    assert(query("Name LIKE 'a\\_b\\%'").isEmpty)
+    assert(query("Name LIKE 'a\\_b\\q'") == invalidEscape(51, "\\q"))
+    assert(query("Name LIKE 'a\\_b\\s'") == invalidEscape(51, "\\s"))
+    assert(query("Name = 'a\\_b'") == invalidEscape(48, "\\_"))
+    assert(query("Name = 'a\\sb'") == invalidEscape(48, "\\s"))
+    assert(query("Name = :'a\\s\\_'") == invalidEscape(49, "\\_"))
+  }
+
+  test("Escaped line break in a query keeps the parser message") {
     assert(
-      syntaxErrors.exists(_.diagnostic.message.contains("Invalid escape sequence '\\q' in string"))
-    )
-    assert(
-      !syntaxErrors.exists(_.diagnostic.message.contains("Invalid escape sequence '\\n' in string"))
+      syntaxErrors("Object a = [SELECT Id FROM Account WHERE Name = 'a\\\nb'];") ==
+        Seq((2, 48, "invalid string literal 'a\\\\nb'"))
     )
   }
 
-  test("Invalid unicode escape - truncated") {
-    // Truncated unicode escapes cause lexer errors reported as SYNTAX_CATEGORY
-    val parser =
-      CodeParser(Path("Dummy.cls"), SourceData("public class Dummy { String a = '\\u000'; }"))
-    val result       = parser.parseClass()
-    val syntaxErrors = result.issues.filter(_.diagnostic.category.name == "Syntax")
-    assert(syntaxErrors.nonEmpty, "Should have syntax errors for truncated unicode")
-    assert(
-      syntaxErrors.exists(_.diagnostic.message.contains("Invalid escape sequence '\\u' in string"))
-    )
-  }
-
-  test("Trailing backslash in string") {
-    // '\' is interpreted as escaped quote, so string doesn't close - causes syntax error
-    val parser =
-      CodeParser(Path("Dummy.cls"), SourceData("public class Dummy { String a = '\\'; }"))
-    val result       = parser.parseClass()
-    val syntaxErrors = result.issues.filter(_.diagnostic.category.name == "Syntax")
-    assert(syntaxErrors.nonEmpty, "Should have syntax errors for unclosed string")
+  test("Unterminated string") {
+    assert(syntaxErrors("String a = 'abc;").head == ((2, 11, "Unterminated string literal")))
+    assert(syntaxErrors("String a = '\\';").head == ((2, 11, "Unterminated string literal")))
   }
 
   test("Malformed multi-line string with body") {
@@ -264,6 +293,19 @@ class LiteralTypeTest extends AnyFunSuite with Matchers with TestHelper {
         )
       )
     )
+  }
+
+  test("Malformed multi-line string is reported once when body has a line break or bad escape") {
+    Seq("abc\ndef", "a\\qb").foreach { body =>
+      val messages = syntaxErrors(s"String a = '''$body''';").filter(_._2 == 13).map(_._3)
+      assert(
+        messages ==
+          Seq(
+            "Malformed multi-line string literal, the body of '''...''' must start on a new line"
+          ),
+        body
+      )
+    }
   }
 
   test("Adjacent string literals with whitespace are not flagged as multi-line") {
