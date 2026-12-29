@@ -188,7 +188,7 @@ For backward compatibility, the legacy configuration style is still supported:
 | `dependencyCountAliases` | Object    | `{}`    | Named aliases for `maxDependencyCount` values, referenced from the `//MaxDependencyCount(name)` comment. Nested objects create dotted keys, e.g. `group.name`. |
 | `exclude`           | Array         | `[]`    | Diagnostic reporting exclusions selected by project-relative path, severity, and/or diagnostic ID. |
 
-The language server always uses V2 for `.forceignore` files and silently ignores `forceIgnoreVersion`.
+`.forceignore` files are always evaluated with node-ignore 5.3.2 compatible matching. The former `forceIgnoreVersion` option no longer has any effect and can be removed; if it is still present, its value must be a string.
 
 The `options` section supports additional configuration options that may be added in future releases.
 
