@@ -80,35 +80,6 @@ class SFDXProject(val projectPath: PathLike, config: ValueWithPositions) {
 
   val apexConfig: ApexConfig = ApexConfig.fromConfig(projectPath, config)
 
-  // Check for deprecated forceIgnoreVersion option and warn if present
-  apexConfig.options.get("forceIgnoreVersion").foreach { _ =>
-    val optionsValue = apexConfig.plugins.get("options")
-    config.lineAndOffsetOf(optionsValue) match {
-      case Some((line, offset)) =>
-        localLogger.log(
-          Issue(
-            projectPath.join("sfdx-project.json"),
-            Diagnostic(
-              WARNING_CATEGORY,
-              Location(line, offset),
-              "'options.forceIgnoreVersion' is deprecated and will be ignored"
-            )
-          )
-        )
-      case None =>
-        localLogger.log(
-          Issue(
-            projectPath.join("sfdx-project.json"),
-            Diagnostic(
-              WARNING_CATEGORY,
-              Location.empty,
-              "'options.forceIgnoreVersion' is deprecated and will be ignored"
-            )
-          )
-        )
-    }
-  }
-
   // Legacy accessors for backward compatibility
   def plugins: Map[String, Value.Value]         = apexConfig.plugins
   def dependencies: Seq[PackageDependent]       = apexConfig.dependencies

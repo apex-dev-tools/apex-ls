@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   follow it, and is still treated as a `String`. A string that is never closed is reported as
   "Unterminated string literal" rather than as an invalid escape (#624)
 
+### Removed
+
+- Removed the deprecation warning for `forceIgnoreVersion` in `sfdx-project.json`. The language server still uses V2 for `.forceignore` files (#426).
+
 ### Fixed
 
 - The `\s` escape in Apex strings, line continuations in `'''` literals, the `\_` and `\%` escapes
