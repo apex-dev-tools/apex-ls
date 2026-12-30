@@ -65,7 +65,24 @@ class CodeParser(val source: Source) {
   }
 
   def parseExpression(): IssuesAnd[ApexParser.ExpressionContext] = {
-    parse(parser => parser.expression())
+    parse(parser => {
+      val expression = parser.expression()
+      if (parser.getNumberOfSyntaxErrors == 0) checkUnreadStrings(parser)
+      expression
+    })
+  }
+
+  // The expression rule stops at the first complete expression, so a bad string after it has not
+  // been checked. Reading each as a literal reports it as it would be anywhere else.
+  private def checkUnreadStrings(parser: ApexParser): Unit = {
+    val tokens = parser.getTokenStream
+    (tokens.index() until tokens.size()).iterator
+      .filter(idx => StringTokens.all.contains(tokens.get(idx).getType))
+      .takeWhile(_ => parser.getNumberOfSyntaxErrors == 0)
+      .foreach(idx => {
+        tokens.seek(idx)
+        parser.literal()
+      })
   }
 
   // Test use only

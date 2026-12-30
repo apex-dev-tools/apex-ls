@@ -44,8 +44,8 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
     else if (isMalformedMultilineAt(Location(line, charPositionInLine)))
       return
 
-    val improvedMsg = InvalidEscapeMessage(recognizer, offendingSymbol, msg)
-      .orElse(malformedMultilineStringMessage(recognizer, offendingSymbol))
+    val improvedMsg = malformedMultilineStringMessage(recognizer, offendingSymbol)
+      .orElse(InvalidEscapeMessage(recognizer, offendingSymbol, msg))
       .orElse(unterminatedStringMessage(recognizer, msg))
       .orElse(conciseEofMessage(msg))
       .getOrElse(msg)

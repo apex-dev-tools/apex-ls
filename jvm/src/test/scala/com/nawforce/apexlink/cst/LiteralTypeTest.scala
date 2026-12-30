@@ -322,6 +322,41 @@ class LiteralTypeTest extends AnyFunSuite with Matchers with TestHelper {
     )
   }
 
+  // As passed for a field initialiser, the parser can stop before the end of these
+  private def initialiserErrors(initialiser: String): Seq[(Int, String)] = {
+    CodeParser(Path("Dummy.cls"), SourceData(s"$initialiser;}"))
+      .parseExpression()
+      .issues
+      .map(issue => (issue.diagnostic.location.startPosition, issue.diagnostic.message))
+  }
+
+  test("Bad string after a complete initialiser is reported") {
+    def invalidEscape(column: Int) = Seq((column, "Invalid escape sequence '\\q' in string"))
+
+    assert(initialiserErrors("'x' 'bad\\q'") == invalidEscape(4))
+    assert(initialiserErrors("'x' 'y' + '\\s\\q'") == invalidEscape(10))
+    assert(initialiserErrors("'x' '''\nbad\\q'''") == invalidEscape(4))
+  }
+
+  test("Malformed multi-line string with a bad escape in an initialiser is reported") {
+    assert(
+      initialiserErrors("'''a\\qb'''") ==
+        Seq(
+          (2, "Malformed multi-line string literal, the body of '''...''' must start on a new line")
+        )
+    )
+  }
+
+  test("Bad string in an initialiser is reported once") {
+    assert(initialiserErrors("'bad\\q'").length == 1)
+    assert(initialiserErrors("'bad\\q' 'x'").length == 1)
+  }
+
+  test("Valid initialiser has no errors") {
+    assert(initialiserErrors("'a' + 'b\\s'").isEmpty)
+    assert(initialiserErrors("[SELECT Id FROM Account WHERE Name LIKE 'a\\_b']").isEmpty)
+  }
+
   test("Well-formed multi-line string is not flagged") {
     typeDeclaration("public class Dummy { String a = '''\nabc\n'''; }")
     assert(dummyIssues.isEmpty)
