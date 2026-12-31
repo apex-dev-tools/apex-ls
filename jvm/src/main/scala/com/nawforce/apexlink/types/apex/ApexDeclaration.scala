@@ -20,7 +20,7 @@ import com.nawforce.apexlink.finding.TypeResolver
 import com.nawforce.apexlink.finding.TypeResolver.TypeCache
 import com.nawforce.apexlink.memory.SkinnyWeakSet
 import com.nawforce.apexlink.names.TypeNames
-import com.nawforce.apexlink.org.{OPM, OrgInfo, Referenceable}
+import com.nawforce.apexlink.org.{OPM, Referenceable}
 import com.nawforce.apexlink.types.core._
 import com.nawforce.pkgforce.documents._
 import com.nawforce.pkgforce.modifiers._
@@ -331,16 +331,7 @@ trait ApexClassDeclaration extends ApexDeclaration with DependencyHolder with Re
     ArraySeq.unsafeWrapArray(
       localFields
         .groupBy(f => f.name)
-        .collect {
-          case (_, single) if single.length == 1 => single.head
-          case (_, duplicates) =>
-            duplicates.tail.foreach {
-              case af: ApexFieldLike =>
-                OrgInfo.logError(af.idPathLocation, s"Duplicate field/property: '${af.name}'")
-              case _ => assert(false)
-            }
-            duplicates.head
-        }
+        .map { case (_, sameNamed) => sameNamed.head }
         .toArray
     )
   }

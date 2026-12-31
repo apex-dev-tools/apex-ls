@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[FIND '...']` no longer report syntax errors (#624)
 - Completions after `when` in a `switch` and in annotation values no longer offer string literals as
   mangled keywords such as `tringLitera` (#624)
+- Syntax errors, "meta file is missing" and duplicate file errors, and duplicate field errors are no
+  longer lost when a class, trigger or page is validated again after a refresh, or when only its
+  `-meta.xml` file is refreshed. Errors that have been fixed in an abstract superclass no longer
+  come back (#619)
+- Duplicate fields and properties are now always reported, previously this needed something to use a
+  field of the class (#619)
 
 ## [6.4.0] - 2026-10-22
 

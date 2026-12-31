@@ -389,12 +389,19 @@ trait PackageAPI extends Package {
     )
     collectedTypes.addAll(tds)
 
-    // Revalidate the expanded set of types
-    collectedTypes.foreach(td => {
-      td.paths.foreach(path => org.issues.pop(path))
-      td.preReValidate()
-    })
-    collectedTypes.foreach(_.safeValidate())
+    // Revalidate the expanded set of types, restoring issues that validation does not log. Validating a
+    // summary logs nothing, its issues came from the cache, so they must be left in place.
+    val paths =
+      collectedTypes.toSeq.filterNot(_.isInstanceOf[SummaryDeclaration]).flatMap(_.paths).distinct
+    val indexes = org.packages.flatMap(_.modules).map(_.index)
+    SyntaxIssues.retain(org.issues, paths) {
+      paths.foreach(path => {
+        org.issues.pop(path)
+        indexes.flatMap(_.metadataIssues(path)).foreach(org.issues.add)
+      })
+      collectedTypes.foreach(_.preReValidate())
+      collectedTypes.foreach(_.safeValidate())
+    }
   }
 
   /* Collect all classes in a super class hierarchy that have an abstract ancestor */
@@ -411,10 +418,13 @@ trait PackageAPI extends Package {
     }
     if (!visited.contains(td)) {
       visited.add(td)
-      // Keep walking trying to find an abstract
-      td.superClassDeclaration.foreach(superClass =>
-        collectToAbstractSuperclasses(superClass, visited, collected, toHere)
-      )
+      // Keep walking trying to find an abstract. This must not use td.superClassDeclaration as that may
+      // have cached a declaration which has since been replaced by a refresh.
+      td.superClass
+        .flatMap(superClass => TypeResolver(superClass, td).toOption)
+        .foreach(superClass =>
+          collectToAbstractSuperclasses(superClass, visited, collected, toHere)
+        )
     }
   }
 
