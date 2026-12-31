@@ -763,7 +763,15 @@ private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boo
       Some(from.startLineOffset - 1)
     )
     val result = new CodeParser(fieldSource).parseClassBody()
-    result.issues.foreach(OrgInfo.log)
+
+    // Recovery from an earlier error can use up the added '}', the end of input that is then reported
+    // is not in the file
+    val end = fd.bodyLocation.get
+    val (atAddedEnd, inDeclaration) = result.issues.partition(issue => {
+      val location = issue.diagnostic.location
+      location.startLine == end.endLine && location.startPosition > end.endLineOffset
+    })
+    (if (inDeclaration.nonEmpty) inDeclaration else atAddedEnd).foreach(OrgInfo.log)
 
     CST.sourceContext.withValue(Some(fieldSource)) {
       (for {

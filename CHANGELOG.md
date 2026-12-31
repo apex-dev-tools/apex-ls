@@ -53,8 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Integer a = 1 2;` or `String a = '''abc''';`, errors in a field that follows a `<` or `>` in the same
   declaration, and errors in an initialiser with no space between the `=` and an operator or bracket,
   as in `Integer a =-1 2;`. That last kind of initialiser was not checked at all on loading (#627)
-- A missing expression before a `;`, as in `Integer x = ;`, no longer causes a second syntax error in
-  the declaration or statement after it (#627)
+- A field with nothing after its `=`, as in `Integer x = ;`, no longer causes a second syntax error in
+  the field or method after it when a class is edited (#627)
 
 ## [6.4.0] - 2026-10-22
 

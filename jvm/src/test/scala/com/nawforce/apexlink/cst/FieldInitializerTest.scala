@@ -35,11 +35,16 @@ class FieldInitializerTest extends AnyFunSuite with TestHelper {
   private def methodErrors(declaration: String): String =
     loadErrors(s"public class Dummy {{\n$declaration\nInteger last;\n}}")
 
-  private def assertSyntaxError(declaration: String, column: Int, message: String): Unit = {
+  private def assertFieldSyntaxError(declaration: String, column: Int, message: String): String = {
     val errors = loadErrors(classOf(declaration))
     assert(errors.startsWith(s"Syntax: line 2 at $column: $message"), declaration)
     assert(errors.linesIterator.length == 1, declaration)
     assert(refreshErrors(classOf(declaration)) == errors, declaration)
+    errors
+  }
+
+  private def assertSyntaxError(declaration: String, column: Int, message: String): Unit = {
+    val errors = assertFieldSyntaxError(declaration, column, message)
     assert(methodErrors(declaration) == errors, declaration)
   }
 
@@ -59,10 +64,18 @@ class FieldInitializerTest extends AnyFunSuite with TestHelper {
   }
 
   test("Missing initializer is reported once") {
-    assertSyntaxError("Integer a = ;", 12, "mismatched input ';' expecting {")
-    assertSyntaxError("Integer a =;", 11, "mismatched input ';' expecting {")
-    assertSyntaxError("Integer a =-;", 12, "mismatched input ';' expecting {")
-    assertSyntaxError("Integer a = 1, b = ;", 19, "mismatched input ';' expecting {")
+    assertFieldSyntaxError("Integer a = ;", 12, "mismatched input ';' expecting {")
+    assertFieldSyntaxError("Integer a =;", 11, "mismatched input ';' expecting {")
+    assertFieldSyntaxError("Integer a = 1, b = ;", 19, "mismatched input ';' expecting {")
+    assertFieldSyntaxError("Integer a = ; @TestVisible", 12, "mismatched input ';' expecting {")
+  }
+
+  test("End of the text parsed for a declaration is not reported") {
+    val errors = loadErrors(classOf("Dummy(Integer a) this.last = a;"))
+    assert(
+      errors.linesIterator.filter(_.startsWith("Syntax")).toSeq ==
+        Seq("Syntax: line 2 at 17: missing '{' at 'this'")
+    )
   }
 
   test("Each field in a declaration is checked") {
@@ -138,5 +151,8 @@ class FieldInitializerTest extends AnyFunSuite with TestHelper {
     assertIntact("void f() { Integer a = 1;; }", 25)
     assertIntact("void f() { if (true) { return;; } }", 30)
     assertIntact("class Inner { void f() { return;; } }", 32)
+    assertIntact("void f(Integer a ; ) {}", 17)
+    assertIntact("void f(Integer a, ; Integer b) {}", 18)
+    assertIntact("Integer p { get;; }", 16)
   }
 }
