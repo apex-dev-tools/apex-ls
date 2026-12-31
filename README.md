@@ -31,6 +31,8 @@ Maven:
 ### Usage
 
 The library can be consumed in JVM and ScalaJS projects, however the features available to each differ. See the JavaDoc for more details on the API. <!-- TODO link to hosted javadoc -->
+On the JVM, open a workspace in-process with `com.nawforce.apexlink.api.Org.newOrg`. To use apex-ls
+from another process, run the `Batch` commands described below.
 XML API consumers can also see [XML Element Locations](doc/XML_Element_Locations.md) for the
 source-range and coordinate contract.
 The [Location Ranges](doc/Location_Ranges.md) guide documents named point, whole-line, and span
@@ -236,9 +238,9 @@ diagnostic ID; see [Diagnostic IDs](doc/Diagnostic_IDs.md). Existing source-leve
 `@SuppressWarnings` handling runs before these reporting exclusions, and an exclusion cannot
 restore a source-suppressed diagnostic.
 
-Excluded diagnostics are omitted from the language-server API and all `CheckForIssues` formats.
+Excluded diagnostics are omitted from the `Org` API and all `CheckForIssues` formats.
 They do not contribute to the CLI exit status, which is derived from the remaining report, but
-remain in the server's internal error state so exclusions cannot make an invalid workspace valid
+remain in the internal error state so exclusions cannot make an invalid workspace valid
 or bypass structural validation. Reporting policies use the filtered set, so an excluded error no
 longer suppresses unused diagnostics on the same type. The legacy `plugins.exclude` location
 follows the same compatibility and precedence rules described above.
@@ -251,7 +253,7 @@ follows the same compatibility and precedence rules described above.
 | `APEXLS_BLOCK_PREFETCH_THREADS` | Threads used to parse method bodies ahead of validation during a load: `0 (default) \| 2 \| 4`. Other values are ignored. JVM only. Prefetching makes cold loads faster at the cost of higher peak memory. |
 
 `APEXLS_BLOCK_PREFETCH_THREADS` sets the starting value for every JVM entry point, including
-`Batch`, `CheckForIssues` and the language server. A thread count set through the API or the
+`Batch` and `CheckForIssues`. A thread count set through the API or the
 `benchmark-load` `--block-prefetch-threads` option takes precedence.
 
 ## Development

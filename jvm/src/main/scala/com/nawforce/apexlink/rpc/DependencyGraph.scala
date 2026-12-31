@@ -13,8 +13,8 @@
  */
 package com.nawforce.apexlink.rpc
 
-import com.nawforce.pkgforce.names.{Name, TypeIdentifier, TypeName}
-import io.github.shogowada.scala.jsonrpc.serializers.JSONRPCPickler.{macroRW, ReadWriter => RW}
+import com.nawforce.pkgforce.names.TypeIdentifier
+import upickle.default.{macroRW, ReadWriter => RW}
 
 /** Dependency information for a given, typically this will be depth limited to avoid massive
   * graphs.
@@ -22,12 +22,9 @@ import io.github.shogowada.scala.jsonrpc.serializers.JSONRPCPickler.{macroRW, Re
 case class DependencyGraph(nodeData: Array[DependencyNode], linkData: Array[DependencyLink])
 
 object DependencyGraph {
-  implicit val rw: RW[DependencyGraph]              = macroRW
-  implicit val rwNode: RW[DependencyNode]           = macroRW
-  implicit val rwLink: RW[DependencyLink]           = macroRW
-  implicit val rwTypeIdentifier: RW[TypeIdentifier] = macroRW
-  implicit val rwTypeName: RW[TypeName]             = macroRW
-  implicit val rwName: RW[Name]                     = macroRW
+  implicit val rw: RW[DependencyGraph]    = macroRW
+  implicit val rwNode: RW[DependencyNode] = macroRW
+  implicit val rwLink: RW[DependencyLink] = macroRW
 }
 
 /** Node of a dependency graph, represents some kind of type declaration. */

@@ -21,6 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking:** the stdin/stdout JSON-RPC server, `io.github.apexdevtools.apexls.Server`, has been
+  removed, with `RPCServer`, `OrgAPI`, `OrgAPIImpl` and their request and result wrappers in
+  `com.nawforce.apexlink.rpc`. JVM callers should use `com.nawforce.apexlink.api.Org` in-process,
+  and other callers the `io.github.apexdevtools.apexls.Batch` commands. The `Org` API, the types it
+  returns and `OpenOptions` keep their packages, so code using them needs no import changes (#617)
+- **Breaking:** `OpenOptions.withExternalAnalysisMode`, which already had no effect, has been
+  removed. Delete any calls to it (#617)
+- **Breaking:** apex-ls no longer depends on `scala-json-rpc`. The JSON support on the types the
+  `Org` API returns now uses `upickle.default` in place of `JSONRPCPickler`, writing the same JSON,
+  and `OpenOptions` no longer has any. Projects that relied on getting `scala-json-rpc` through
+  apex-ls must now declare it themselves (#617)
 - Removed the deprecation warning for `forceIgnoreVersion` in `sfdx-project.json`. The language server still uses V2 for `.forceignore` files (#426).
 
 ### Fixed
