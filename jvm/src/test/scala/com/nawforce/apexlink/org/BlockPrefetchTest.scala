@@ -36,8 +36,8 @@ class BlockPrefetchTest extends AnyFunSuite with TestHelper {
     Map(
       "Bad.cls" ->
         """public class Bad {
-          |  public void first() {Integer a = ; System.debug(a);}
-          |  public void second() {Integer b = ; System.debug(b);}
+          |  public void first() {Integer a = ; System.debug(missing);}
+          |  public void second() {Integer b = ; System.debug(missing);}
           |}""".stripMargin
     )
 
