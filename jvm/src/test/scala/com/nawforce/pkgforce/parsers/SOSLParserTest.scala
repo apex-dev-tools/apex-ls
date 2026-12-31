@@ -44,6 +44,30 @@ class SOSLParserTest extends AnyFunSuite with Matchers {
     }
   }
 
+  test("Comment before search string") {
+    assert(SOSLParser.parse("[Find /* a */ 'something']").isRight)
+  }
+
+  test("Apex escape in find") {
+    assert(SOSLParser.parse("[Find 'a\\nb']").isRight)
+  }
+
+  test("Rejected escape in find is reported once and not held as a bind") {
+    val result = new CodeParser(Source(Path("test.sosl"), SourceBlob("[Find 'a\\?b']"))).parseSOSL()
+    result.issues.map(_.diagnostic.message) should contain only
+      "Invalid escape sequence '\\?' in string"
+    assert(result.value.boundExpression() == null)
+    assert(result.value.InvalidStringLiteral() != null)
+  }
+
+  test("Line break in find") {
+    SOSLParser.parse("[Find 'a\nb']") should matchPattern {
+      case Left(
+            ArraySeq(SOSLParser.ParserIssue(1, 6, "line breaks are not allowed in string literals"))
+          ) =>
+    }
+  }
+
   test("Bound find") {
     assert(SOSLParser.parse("[Find :foo]").isRight)
   }

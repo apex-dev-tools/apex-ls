@@ -24,10 +24,10 @@ import scala.collection.mutable
 class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
   var _issues: mutable.ArrayBuffer[Issue] = _
 
-  // Pattern to match lexer "token recognition error" messages containing escape sequences
-  private val tokenErrorPattern = """token recognition error at: '(.*)'""".r
-  private val escapePattern     = """.*(\\.).*""".r
   private val verboseEofPattern = """mismatched input '<EOF>' expecting \{.*""".r
+
+  private final val MalformedMultilineMessage =
+    "Malformed multi-line string literal, the body of '''...''' must start on a new line"
 
   private final val MaxUsefulEofMessageLength = 160
 
@@ -41,37 +41,26 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
   ): Unit = {
     if (_issues == null)
       _issues = new mutable.ArrayBuffer[Issue]()
+    else if (isMalformedMultilineAt(Location(line, charPositionInLine)))
+      return
 
-    val improvedMsg = msg match {
-      case tokenErrorPattern(content) =>
-        content match {
-          case escapePattern(escape) =>
-            s"Invalid escape sequence '$escape' in string"
-          case _ => msg
-        }
-      case _ =>
-        malformedMultilineStringMessage(recognizer, offendingSymbol)
-          .orElse(conciseEofMessage(msg))
-          .getOrElse(msg)
-    }
+    val improvedMsg = malformedMultilineStringMessage(recognizer, offendingSymbol)
+      .orElse(InvalidEscapeMessage(recognizer, offendingSymbol, msg))
+      .orElse(unterminatedStringMessage(recognizer, msg))
+      .orElse(conciseEofMessage(msg))
+      .getOrElse(msg)
 
-    // Drop syntax errors that are recovery noise from an earlier error on the same line.
-    // ANTLR's lexer recovery frequently emits cascading diagnostics at adjacent columns
-    // (e.g. an invalid escape \s reports first at the backslash, then again at the closing
-    // quote of the same string once recovery re-enters string lexing).
-    if (!isRecoveryNoise(line, improvedMsg)) {
-      _issues.addOne(
-        new Issue(
-          path,
-          Diagnostic(
-            SYNTAX_CATEGORY,
-            Location(line, charPositionInLine),
-            improvedMsg,
-            DiagnosticId.SyntaxError
-          )
+    _issues.addOne(
+      new Issue(
+        path,
+        Diagnostic(
+          SYNTAX_CATEGORY,
+          Location(line, charPositionInLine),
+          improvedMsg,
+          DiagnosticId.SyntaxError
         )
       )
-    }
+    )
   }
 
   private def conciseEofMessage(message: String): Option[String] = {
@@ -82,20 +71,27 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
     }
   }
 
-  private def isRecoveryNoise(line: Int, message: String): Boolean = {
-    if (_issues.isEmpty) false
-    else {
-      val previous = _issues.last.diagnostic
-      // Only collapse the typical "invalid escape" recovery cascade where one bad escape
-      // in a string produces multiple diagnostics at neighbouring columns. Other same-line
-      // duplicates (e.g. two genuine "missing ';'" errors on a one-line class) are kept.
-      previous.location.startLine == line &&
-      previous.message.startsWith("Invalid escape sequence") &&
-      message.startsWith("Invalid escape sequence")
+  // The body of a malformed multi-line string is a string token of its own, so the parser can also
+  // report a bad escape in it. The opening has to be corrected first.
+  private def isMalformedMultilineAt(location: Location): Boolean =
+    _issues.lastOption.map(_.diagnostic).exists { previous =>
+      previous.location == location && previous.message == MalformedMultilineMessage
+    }
+
+  // Any closed Apex string is a token, so a lexer error at a quote means it was not closed. The
+  // original message holds the rest of the file.
+  private def unterminatedStringMessage(
+    recognizer: Recognizer[_, _],
+    message: String
+  ): Option[String] = {
+    recognizer match {
+      case _: ApexLexer if message.startsWith("token recognition error at: ''") =>
+        Some("Unterminated string literal")
+      case _ => None
     }
   }
 
-  // Detect the `'''abc'''` / `''''''` shape — three textually adjacent StringLiteral
+  // Detect the `'''abc'''` / `''''''` shape — three textually adjacent string
   // tokens where the outer two are empty `''`. The lexer can't fold these into a
   // MultilineStringLiteral because the body must start on a new line, so they
   // surface as a generic "mismatched input" parser error on the middle token.
@@ -105,7 +101,7 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
     offendingSymbol: Any
   ): Option[String] = {
     (recognizer, offendingSymbol) match {
-      case (parser: Parser, token: Token) if token.getType == ApexLexer.StringLiteral =>
+      case (parser: Parser, token: Token) if StringTokens.isSingleQuoted(token) =>
         val tokens = parser.getTokenStream
         val idx    = token.getTokenIndex
         if (idx > 0 && idx < tokens.size - 1) {
@@ -119,9 +115,7 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
             prev.getStopIndex + 1 == token.getStartIndex &&
             token.getStopIndex + 1 == next.getStartIndex
           )
-            Some(
-              "Malformed multi-line string literal, the body of '''...''' must start on a new line"
-            )
+            Some(MalformedMultilineMessage)
           else
             None
         } else None

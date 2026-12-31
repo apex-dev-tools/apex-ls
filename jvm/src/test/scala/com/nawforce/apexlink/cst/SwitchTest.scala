@@ -41,6 +41,19 @@ class SwitchTest extends AnyFunSuite with TestHelper {
     )
   }
 
+  test("Reported string literals are still string values") {
+    typeDeclaration(
+      "public class Dummy {{switch on 'A' {when 'a\\_b' {} when ('c\\qd') {} when 'e\nf' {}}}}"
+    )
+    assert(
+      dummyIssues ==
+        """Syntax: line 1 at 41: Invalid escape sequence '\_' in string
+          |Syntax: line 1 at 57: Invalid escape sequence '\q' in string
+          |Syntax: line 1 at 73: line breaks are not allowed in string literals
+          |""".stripMargin
+    )
+  }
+
   test("Bad SObject type") {
     typeDeclaration("public class Dummy {{Account a; switch on a {when Account r {} }}}")
     assert(

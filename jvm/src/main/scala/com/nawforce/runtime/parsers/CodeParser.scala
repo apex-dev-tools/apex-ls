@@ -65,7 +65,29 @@ class CodeParser(val source: Source) {
   }
 
   def parseExpression(): IssuesAnd[ApexParser.ExpressionContext] = {
-    parse(parser => parser.expression())
+    parse(parser => {
+      val expression = parser.expression()
+      if (parser.getNumberOfSyntaxErrors == 0) checkUnreadStrings(parser)
+      expression
+    })
+  }
+
+  // The expression rule stops at the first complete expression, so a bad string after it has not
+  // been checked. Reading each as a literal reports it as it would be anywhere else.
+  private def checkUnreadStrings(parser: ApexParser): Unit = {
+    val tokens = parser.getTokenStream
+    (tokens.index() until tokens.size()).iterator
+      .map(tokens.get)
+      .filter(token => StringTokens.all.contains(token.getType))
+      .takeWhile(_ => parser.getNumberOfSyntaxErrors == 0)
+      .foreach(token => {
+        tokens.seek(token.getTokenIndex)
+        parser.literal()
+        // The parser leaves out a line break in the body of a malformed multi-line string, as it
+        // expects to have reported the string already. Nothing has when it was not read.
+        if (parser.getNumberOfSyntaxErrors == 0 && !StringTokens.isValidInApex(token))
+          parser.notifyErrorListeners(token, "line breaks are not allowed in string literals", null)
+      })
   }
 
   // Test use only
