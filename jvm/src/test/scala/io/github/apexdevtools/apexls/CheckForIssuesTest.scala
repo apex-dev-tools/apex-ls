@@ -1,7 +1,10 @@
 package io.github.apexdevtools.apexls
 
+import com.nawforce.apexlink.api.ServerOps
+import com.nawforce.pkgforce.diagnostics.LoggerOps
 import com.nawforce.pkgforce.path.PathLike
 import com.nawforce.runtime.FileSystemHelper
+import com.nawforce.runtime.platform.Environment
 import org.scalatest.funsuite.AnyFunSuite
 
 import java.io.{ByteArrayOutputStream, PrintStream}
@@ -354,10 +357,23 @@ class CheckForIssuesTest extends AnyFunSuite {
   ): (Int, String) = {
     val bytes  = new ByteArrayOutputStream()
     val stream = new PrintStream(bytes, true, StandardCharsets.UTF_8.name())
-    val status = Console.withOut(stream) {
-      CheckForIssues.run(format, "none", detail, nocache = true, Seq.empty, root.toString, "")
+
+    // CheckForIssues changes process-wide settings that other suites depend on
+    val originalCacheDirectory = Environment.getCacheDirOverride
+    val originalAutoFlush      = ServerOps.isAutoFlushEnabled
+    val originalParser         = ServerOps.getCurrentParser
+    val originalLoggingLevel   = LoggerOps.getLoggingLevel
+    try {
+      val status = Console.withOut(stream) {
+        CheckForIssues.run(format, "none", detail, nocache = true, Seq.empty, root.toString, "")
+      }
+      stream.flush()
+      (status, new String(bytes.toByteArray, StandardCharsets.UTF_8))
+    } finally {
+      Environment.setCacheDirOverride(originalCacheDirectory)
+      ServerOps.setAutoFlush(originalAutoFlush)
+      ServerOps.setCurrentParser(originalParser)
+      LoggerOps.setLoggingLevel(originalLoggingLevel)
     }
-    stream.flush()
-    (status, new String(bytes.toByteArray, StandardCharsets.UTF_8))
   }
 }
