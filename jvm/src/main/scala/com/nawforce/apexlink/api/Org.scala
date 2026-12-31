@@ -15,7 +15,7 @@
 package com.nawforce.apexlink.api
 
 import com.nawforce.apexlink.org.{OPM, RefreshListener}
-import com.nawforce.apexlink.rpc.{DependencyCount => _, _}
+import com.nawforce.apexlink.rpc._
 import com.nawforce.pkgforce.diagnostics.LoggerOps
 import com.nawforce.pkgforce.names.TypeIdentifier
 import com.nawforce.pkgforce.path.{PathLike, PathLocation}
@@ -301,12 +301,6 @@ object Org {
     // All should be options on the org, some are cached when the org is created
     options.loggingLevel.foreach(LoggerOps.setLoggingLevel)
     options.parser.foreach(ServerOps.setCurrentParser)
-    options.externalAnalysisMode.foreach(_ =>
-      LoggerOps.info(
-        "OpenOptions.externalAnalysisMode is deprecated and no longer has any effect. " +
-          "External analysis provider (SPI) support has been removed."
-      )
-    )
     options.cacheDirectory.foreach(path => {
       Environment.setCacheDirOverride(Some(Some(Path(path))))
       ServerOps.setAutoFlush(true)
