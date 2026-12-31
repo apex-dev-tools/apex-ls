@@ -29,6 +29,9 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
   private final val MalformedMultilineMessage =
     "Malformed multi-line string literal, the body of '''...''' must start on a new line"
 
+  private final val BareCRMultilineMessage =
+    "Malformed multi-line string literal, the opening ''' must be followed by LF or CRLF, not a bare CR"
+
   private final val MaxUsefulEofMessageLength = 160
 
   override def syntaxError(
@@ -75,7 +78,8 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
   // report a bad escape in it. The opening has to be corrected first.
   private def isMalformedMultilineAt(location: Location): Boolean =
     _issues.lastOption.map(_.diagnostic).exists { previous =>
-      previous.location == location && previous.message == MalformedMultilineMessage
+      previous.location == location &&
+      (previous.message == MalformedMultilineMessage || previous.message == BareCRMultilineMessage)
     }
 
   // Any closed Apex string is a token, so a lexer error at a quote means it was not closed. The
@@ -115,7 +119,10 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
             prev.getStopIndex + 1 == token.getStartIndex &&
             token.getStopIndex + 1 == next.getStartIndex
           )
-            Some(MalformedMultilineMessage)
+            Some(
+              if (token.getText.startsWith("'\r")) BareCRMultilineMessage
+              else MalformedMultilineMessage
+            )
           else
             None
         } else None

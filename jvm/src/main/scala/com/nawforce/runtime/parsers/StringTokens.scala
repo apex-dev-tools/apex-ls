@@ -35,9 +35,6 @@ object StringTokens {
 
   def isSingleQuoted(token: Token): Boolean = singleQuoted.contains(token.getType)
 
-  def isValidInApex(token: Token): Boolean =
-    token.getType == ApexLexer.StringLiteral || token.getType == ApexLexer.MultilineStringLiteral
-
   /** Text, including quotes, of the string held by a literal context, valid or not. */
   def textOf(literal: ParserRuleContext): Option[String] = {
     CodeParser.toScala(literal.children).collectFirst {

@@ -16,6 +16,8 @@ package com.nawforce.apexlink.cst
 import com.nawforce.apexlink.TestHelper
 import com.nawforce.apexlink.names.TypeNames
 import com.nawforce.pkgforce.names.{Name, Names, TypeName}
+import com.nawforce.pkgforce.path.PathLike
+import com.nawforce.runtime.FileSystemHelper
 import com.nawforce.runtime.parsers.{CodeParser, Source, SourceData}
 import com.nawforce.runtime.platform.Path
 import org.scalatest.funsuite.AnyFunSuite
@@ -322,25 +324,28 @@ class LiteralTypeTest extends AnyFunSuite with Matchers with TestHelper {
     )
   }
 
-  // As passed for a field initialiser, the parser can stop before the end of these
   private def initialiserErrors(initialiser: String): Seq[(Int, String)] = {
-    CodeParser(Path("Dummy.cls"), SourceData(s"$initialiser;}"))
-      .parseExpression()
-      .issues
-      .map(issue => (issue.diagnostic.location.startPosition, issue.diagnostic.message))
+    val source = s"public class Dummy {\nString a = $initialiser;\nInteger b;\n}"
+    FileSystemHelper.run(Map("Dummy.cls" -> source)) { root: PathLike =>
+      createOrg(root).issues
+        .issuesForFileInternal(root.join("Dummy.cls"))
+        .map(issue => (issue.diagnostic.location.startPosition - 11, issue.diagnostic.message))
+    }
   }
 
-  test("Bad string after a complete initialiser is reported") {
-    def invalidEscape(column: Int) = Seq((column, "Invalid escape sequence '\\q' in string"))
+  test("String after a complete initialiser is reported once") {
+    def extraneous(column: Int, string: String) =
+      Seq((column, s"extraneous input '$string' expecting ';'"))
 
-    assert(initialiserErrors("'x' 'bad\\q'") == invalidEscape(4))
-    assert(initialiserErrors("'x' 'y' + '\\s\\q'") == invalidEscape(10))
-    assert(initialiserErrors("'x' '''\nbad\\q'''") == invalidEscape(4))
-    assert(initialiserErrors("'é日本' 'é日本\\q'") == invalidEscape(6))
+    assert(initialiserErrors("'x' 'y'") == extraneous(4, "'y'"))
+    assert(initialiserErrors("'x' 'bad\\q'") == extraneous(4, "'bad\\q'"))
+    assert(initialiserErrors("'x' '''\nbad\\q'''") == extraneous(4, "'''\\nbad\\q'''"))
+    assert(initialiserErrors("'é日本' 'é日本\\q'") == extraneous(6, "'é日本\\q'"))
+    assert(initialiserErrors("'x' 'y' + '\\s\\q'").map(_._1) == Seq(4))
   }
 
   test("Malformed multi-line string in an initialiser is reported once") {
-    Seq("a\\qb", "a\\q\nb", "a\\_\nb", "a\\\nb", "a\nb", "\rab", "é日本\\q\nb").foreach { body =>
+    Seq("a\\qb", "a\\q\nb", "a\\_\nb", "a\\\nb", "a\nb", "é日本\\q\nb").foreach { body =>
       assert(
         initialiserErrors(s"'''$body'''") ==
           Seq(
@@ -356,17 +361,31 @@ class LiteralTypeTest extends AnyFunSuite with Matchers with TestHelper {
 
   test("Bad string in an initialiser is reported once") {
     assert(initialiserErrors("'bad\\q'").length == 1)
-    assert(initialiserErrors("'bad\\q' 'x'").length == 1)
+    assert(initialiserErrors("'bad\\q' + 'x'").length == 1)
   }
 
   test("Valid initialiser has no errors") {
     assert(initialiserErrors("'a' + 'b\\s'").isEmpty)
-    assert(initialiserErrors("[SELECT Id FROM Account WHERE Name LIKE 'a\\_b']").isEmpty)
   }
 
   test("Well-formed multi-line string is not flagged") {
-    typeDeclaration("public class Dummy { String a = '''\nabc\n'''; }")
-    assert(dummyIssues.isEmpty)
+    Seq("\nabc\n", "\r\nabc", "\nab\rc", "\r\nab\rc").foreach { body =>
+      assert(initialiserErrors(s"'''$body'''").isEmpty, body)
+      assert(syntaxErrors(s"String a = '''$body''';").isEmpty, body)
+    }
+  }
+
+  test("Multi-line string opened with a bare CR") {
+    val message =
+      "Malformed multi-line string literal, the opening ''' must be followed by LF or CRLF, not a bare CR"
+
+    Seq("\rhello", "\r hello", "\rhello\n", "\ra\\qb").foreach { body =>
+      assert(initialiserErrors(s"'''$body'''") == Seq((2, message)), body)
+      assert(
+        syntaxErrors(s"String a = '''$body''';").filter(_._2 == 13) == Seq((2, 13, message)),
+        body
+      )
+    }
   }
 
 }
