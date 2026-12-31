@@ -277,8 +277,11 @@ class StreamDeployer(
           LoggerOps.info(s"Failed reading source $error")
         case Right(srcData) =>
           LoggerOps.debugTime(s"Parsed ${cls.path}") {
-            val td = OutlineParserFullDeclaration
-              .toFullDeclaration(cls, srcData, module)
+            // Pool threads outlive the org that started them, so may have some other org in scope
+            val td = OrgInfo.current
+              .withValue(module.pkg.org) {
+                OutlineParserFullDeclaration.toFullDeclaration(cls, srcData, module)
+              }
               .map(td => {
                 localAccum.put(td.typeName, td)
                 docsByType.put(td.typeName, cls)

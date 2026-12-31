@@ -43,6 +43,9 @@ import scala.collection.mutable.ArrayBuffer
   *
   * Note: To support virtual filesystem testing then we need to have *Internal methods that pass
   * a PathLike, the public API methods use strings for simplicity.
+  *
+  * Parse threads log issues concurrently, and clients may read issues while a refresh is logging
+  * more, so all access to the core state must hold this object's lock.
   */
 class IssueLogger(
   val externalPathFilter: Option[PathLike => Boolean] = None,
@@ -56,11 +59,13 @@ class IssueLogger(
 
   // === CORE ISSUE LOGGING METHODS ===
 
-  def isEmpty: Boolean = log.isEmpty
+  def isEmpty: Boolean = synchronized { log.isEmpty }
 
-  def nonEmpty: Boolean = log.nonEmpty
+  def nonEmpty: Boolean = synchronized { log.nonEmpty }
 
-  def hasErrors: Boolean = log.values.exists(issueList => issueList.exists(_.isError))
+  def hasErrors: Boolean = synchronized {
+    log.values.exists(issueList => issueList.exists(_.isError))
+  }
 
   def log(issue: Issue): Unit = add(issue)
 
@@ -80,7 +85,7 @@ class IssueLogger(
   }
 
   /** Get all issues as an ArraySeq, compatible with CatchingLogger.issues */
-  def issues: ArraySeq[Issue] = {
+  def issues: ArraySeq[Issue] = synchronized {
     val buffer = mutable.ArrayBuffer[Issue]()
     log.values.foreach(issueList => buffer.addAll(issueList))
     ArraySeq.unsafeWrapArray(buffer.toArray)
@@ -88,7 +93,7 @@ class IssueLogger(
 
   // === ISSUESCOLLECTION INTERFACE METHODS (PUBLIC API) ===
 
-  override def hasUpdatedIssues: Array[String] = {
+  override def hasUpdatedIssues: Array[String] = synchronized {
     hasChanged.map(_.toString).toArray
   }
 
@@ -120,7 +125,7 @@ class IssueLogger(
 
   // === CORE OPERATIONS ===
 
-  def add(issue: Issue): Unit = {
+  def add(issue: Issue): Unit = synchronized {
     if (shouldStoreIssue(issue)) {
       hasChanged.add(issue.path)
       log.put(issue.path, issue :: log(issue.path))
@@ -129,12 +134,12 @@ class IssueLogger(
     }
   }
 
-  def clear(): Unit = {
+  def clear(): Unit = synchronized {
     hasChanged.clear()
     log.clear()
   }
 
-  def pop(path: PathLike): List[Issue] = {
+  def pop(path: PathLike): List[Issue] = synchronized {
     val issues = log.getOrElse(path, Nil)
     log.remove(path)
     if (issues.nonEmpty)
@@ -142,7 +147,7 @@ class IssueLogger(
     issues
   }
 
-  def push(path: PathLike, issues: List[Issue]): Unit = {
+  def push(path: PathLike, issues: List[Issue]): Unit = synchronized {
     hasChanged.add(path)
     val filteredIssues = issues.filter(shouldStoreIssue)
     if (filteredIssues.nonEmpty)
@@ -151,7 +156,7 @@ class IssueLogger(
 
   // === INTERNAL HELPERS ===
 
-  def ignoreUpdatedIssuesInternal(path: PathLike): Unit = {
+  def ignoreUpdatedIssuesInternal(path: PathLike): Unit = synchronized {
     hasChanged.remove(path)
   }
 
@@ -163,7 +168,7 @@ class IssueLogger(
     paths: Array[PathLike],
     includeWarnings: Boolean = true,
     maxIssuesPerFile: Int = 0
-  ): Seq[Issue] = {
+  ): Seq[Issue] = synchronized {
     val files =
       if (paths == null || paths.isEmpty)
         log.keys.toSeq.sortBy(_.toString)
@@ -194,14 +199,14 @@ class IssueLogger(
       location.endLineNumber(),
       location.endCharOffset()
     )
-    log
-      .getOrElse(path, Nil)
+    synchronized { log.getOrElse(path, Nil) }
       .filter(issue => shouldReportIssue(issue) && loc.contains(issue.diagnostic.location))
       .toArray[APIIssue]
   }
 
-  def getDiagnostics(path: PathLike): List[Diagnostic] =
+  def getDiagnostics(path: PathLike): List[Diagnostic] = synchronized {
     log.getOrElse(path, Nil).map(_.diagnostic)
+  }
 
   private[diagnostics] def shouldStoreIssue(issue: Issue): Boolean = {
     externalPathFilter match {
@@ -223,7 +228,7 @@ class IssueLogger(
 object IssueAnalysis {
 
   /** Check if a file has syntax issues from apex-ls provider */
-  def hasSyntaxIssues(logger: IssueLogger, path: PathLike): Boolean = {
+  def hasSyntaxIssues(logger: IssueLogger, path: PathLike): Boolean = logger.synchronized {
     logger.log
       .getOrElse(path, Nil)
       .exists(issue =>
@@ -232,7 +237,7 @@ object IssueAnalysis {
   }
 
   /** Get paths that have missing dependency issues */
-  def getMissing(logger: IssueLogger): Seq[PathLike] = {
+  def getMissing(logger: IssueLogger): Seq[PathLike] = logger.synchronized {
     val missing = new mutable.ArrayBuffer[PathLike]()
     logger.possibleMissing.foreach(possible => {
       val issues =
@@ -251,7 +256,7 @@ object IssueAnalysis {
 object IssueProviderOps {
 
   /** Clear all issues except those from apex-ls provider */
-  def clearProviderIssues(logger: IssueLogger, path: PathLike): Unit = {
+  def clearProviderIssues(logger: IssueLogger, path: PathLike): Unit = logger.synchronized {
     logger.hasChanged.add(path)
     logger.log.put(
       path,
@@ -265,7 +270,7 @@ object IssueProviderOps {
     providerId: String,
     path: PathLike,
     issues: Seq[Issue]
-  ): Unit = {
+  ): Unit = logger.synchronized {
     logger.hasChanged.add(path)
     val filteredNewIssues = issues.filter(logger.shouldStoreIssue)
     logger.log.put(
@@ -275,16 +280,17 @@ object IssueProviderOps {
   }
 
   /** Replace unused issues while preserving other issue types */
-  def replaceUnusedIssues(logger: IssueLogger, path: PathLike, issues: Seq[Issue]): Unit = {
-    logger.hasChanged.add(path)
-    val filteredNewIssues = issues.filter(logger.shouldStoreIssue)
-    val newIssues =
-      logger.log(path).filterNot(_.diagnostic.category == UNUSED_CATEGORY) ++ filteredNewIssues
-    if (newIssues.isEmpty)
-      logger.log.remove(path)
-    else
-      logger.log.put(path, newIssues)
-  }
+  def replaceUnusedIssues(logger: IssueLogger, path: PathLike, issues: Seq[Issue]): Unit =
+    logger.synchronized {
+      logger.hasChanged.add(path)
+      val filteredNewIssues = issues.filter(logger.shouldStoreIssue)
+      val newIssues =
+        logger.log(path).filterNot(_.diagnostic.category == UNUSED_CATEGORY) ++ filteredNewIssues
+      if (newIssues.isEmpty)
+        logger.log.remove(path)
+      else
+        logger.log.put(path, newIssues)
+    }
 
   /** Replace unused issues for every path contributing to a declaration. New issues are stored
     * against their own paths; paths without new issues are still cleared to avoid stale findings.

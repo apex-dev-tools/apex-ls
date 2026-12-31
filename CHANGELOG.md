@@ -41,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[FIND '...']` no longer report syntax errors (#624)
 - Completions after `when` in a `switch` and in annotation values no longer offer string literals as
   mangled keywords such as `tringLitera` (#624)
+- Syntax errors in field initialisers and property blocks are reported against the right workspace
+  when a process opens more than one, or opens the same one again. They went to the first workspace
+  opened, and later ones were cached as having no such errors (#629)
+- Syntax errors in field initialisers and property blocks are no longer occasionally lost when a
+  workspace has a large number of them (#629)
 
 ## [6.4.0] - 2026-10-22
 
