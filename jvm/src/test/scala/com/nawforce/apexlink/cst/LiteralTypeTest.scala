@@ -336,15 +336,22 @@ class LiteralTypeTest extends AnyFunSuite with Matchers with TestHelper {
     assert(initialiserErrors("'x' 'bad\\q'") == invalidEscape(4))
     assert(initialiserErrors("'x' 'y' + '\\s\\q'") == invalidEscape(10))
     assert(initialiserErrors("'x' '''\nbad\\q'''") == invalidEscape(4))
+    assert(initialiserErrors("'é日本' 'é日本\\q'") == invalidEscape(6))
   }
 
-  test("Malformed multi-line string with a bad escape in an initialiser is reported") {
-    assert(
-      initialiserErrors("'''a\\qb'''") ==
-        Seq(
-          (2, "Malformed multi-line string literal, the body of '''...''' must start on a new line")
-        )
-    )
+  test("Malformed multi-line string in an initialiser is reported once") {
+    Seq("a\\qb", "a\\q\nb", "a\\_\nb", "a\\\nb", "a\nb", "\rab", "é日本\\q\nb").foreach { body =>
+      assert(
+        initialiserErrors(s"'''$body'''") ==
+          Seq(
+            (
+              2,
+              "Malformed multi-line string literal, the body of '''...''' must start on a new line"
+            )
+          ),
+        body
+      )
+    }
   }
 
   test("Bad string in an initialiser is reported once") {

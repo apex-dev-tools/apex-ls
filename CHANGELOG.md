@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Updated apex-parser to 6.0.0-beta.1, which matches Salesforce more closely on strings and query
+- Updated apex-parser to 6.0.0, which matches Salesforce more closely on strings and query
   values. Source that Salesforce rejects is now reported as a syntax error for a raw line break in
   an Apex string or `FIND` search string, a `'''` literal or a rejected escape in a SOQL or SOSL
   value, a bracketed list after an operator other than `IN`, `NOT IN`, `INCLUDES` or `EXCLUDES`, a

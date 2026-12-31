@@ -77,11 +77,16 @@ class CodeParser(val source: Source) {
   private def checkUnreadStrings(parser: ApexParser): Unit = {
     val tokens = parser.getTokenStream
     (tokens.index() until tokens.size()).iterator
-      .filter(idx => StringTokens.all.contains(tokens.get(idx).getType))
+      .map(tokens.get)
+      .filter(token => StringTokens.all.contains(token.getType))
       .takeWhile(_ => parser.getNumberOfSyntaxErrors == 0)
-      .foreach(idx => {
-        tokens.seek(idx)
+      .foreach(token => {
+        tokens.seek(token.getTokenIndex)
         parser.literal()
+        // The parser leaves out a line break in the body of a malformed multi-line string, as it
+        // expects to have reported the string already. Nothing has when it was not read.
+        if (parser.getNumberOfSyntaxErrors == 0 && !StringTokens.isValidInApex(token))
+          parser.notifyErrorListeners(token, "line breaks are not allowed in string literals", null)
       })
   }
 

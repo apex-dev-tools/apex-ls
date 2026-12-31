@@ -72,7 +72,7 @@ class CollectingErrorListener(path: PathLike) extends BaseErrorListener {
   }
 
   // The body of a malformed multi-line string is a string token of its own, so the parser can also
-  // report it for a line break or escape that would be fine once the opening is corrected.
+  // report a bad escape in it. The opening has to be corrected first.
   private def isMalformedMultilineAt(location: Location): Boolean =
     _issues.lastOption.map(_.diagnostic).exists { previous =>
       previous.location == location && previous.message == MalformedMultilineMessage
