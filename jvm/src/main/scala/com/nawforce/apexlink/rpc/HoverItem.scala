@@ -4,7 +4,7 @@
 package com.nawforce.apexlink.rpc
 
 import com.nawforce.pkgforce.path.Location
-import io.github.shogowada.scala.jsonrpc.serializers.JSONRPCPickler.{macroRW, ReadWriter => RW}
+import upickle.default.{macroRW, ReadWriter => RW}
 
 case class HoverItem(
   content: Option[String],
@@ -13,6 +13,5 @@ case class HoverItem(
 )
 
 object HoverItem {
-  implicit val rw: RW[HoverItem]        = macroRW
-  implicit val rwLocation: RW[Location] = macroRW
+  implicit val rw: RW[HoverItem] = macroRW
 }

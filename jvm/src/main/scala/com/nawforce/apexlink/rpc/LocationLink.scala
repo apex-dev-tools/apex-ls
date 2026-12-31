@@ -14,7 +14,7 @@
 package com.nawforce.apexlink.rpc
 
 import com.nawforce.pkgforce.path.Location
-import io.github.shogowada.scala.jsonrpc.serializers.JSONRPCPickler.{macroRW, ReadWriter => RW}
+import upickle.default.{macroRW, ReadWriter => RW}
 
 /** A link for a given position, can be used for definition or reference links. origin is the
   * calculated extent of the link that was selected. targetPath is where the definition or reference
@@ -29,6 +29,5 @@ case class LocationLink(
 )
 
 object LocationLink {
-  implicit val rw: RW[LocationLink]     = macroRW
-  implicit val rwLocation: RW[Location] = macroRW
+  implicit val rw: RW[LocationLink] = macroRW
 }

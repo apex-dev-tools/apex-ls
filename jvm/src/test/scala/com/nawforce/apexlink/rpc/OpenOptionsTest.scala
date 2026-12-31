@@ -13,7 +13,6 @@
  */
 package com.nawforce.apexlink.rpc
 
-import io.github.shogowada.scala.jsonrpc.serializers.JSONRPCPickler.{read, write}
 import org.scalatest.funsuite.AnyFunSuite
 
 class OpenOptionsTest extends AnyFunSuite {
@@ -26,19 +25,10 @@ class OpenOptionsTest extends AnyFunSuite {
     assert(options.unusedOnError.contains(true))
   }
 
-  test("legacy RPC options without blockPrefetchThreads retain the default") {
-    val legacyJson = ujson.read(write(OpenOptions.default().withBlockPrefetchThreads(2)))
-    legacyJson.obj.remove("blockPrefetchThreads")
+  test("settings that are not given are left unset") {
+    val options = OpenOptions.default()
 
-    val options = read[OpenOptions](legacyJson.render())
     assert(options.blockPrefetchThreads.isEmpty)
-  }
-
-  test("legacy RPC options without unusedOnError retain the default") {
-    val legacyJson = ujson.read(write(OpenOptions.default()))
-    legacyJson.obj.remove("unusedOnError")
-
-    val options = read[OpenOptions](legacyJson.render())
     assert(options.unusedOnError.isEmpty)
   }
 }

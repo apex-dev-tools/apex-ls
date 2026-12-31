@@ -160,7 +160,7 @@ private[apexls] object LoadBenchmarkArguments {
     }
   }
 
-  /** Only the counts the server accepts, a rejected value would otherwise be silently ignored and
+  /** Only the counts ServerOps accepts, a rejected value would otherwise be silently ignored and
     * the run reported as if it had been applied.
     */
   private def optionalBlockPrefetchThreads(

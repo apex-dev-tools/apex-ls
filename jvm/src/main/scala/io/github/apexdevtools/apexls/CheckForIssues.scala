@@ -77,17 +77,6 @@ object CheckForIssues {
 
   case class Param(providerId: String, name: String, values: Option[List[String]])
 
-  private object Param {
-    def toMap(params: Seq[Param]): Map[String, List[(String, List[String])]] = {
-      val collected = mutable.Map[String, List[(String, List[String])]]()
-      params.foreach(param => {
-        val providerParams = collected.getOrElse(param.providerId, Nil)
-        collected.put(param.providerId, (param.name, param.values.getOrElse(Nil)) :: providerParams)
-      })
-      collected.toMap
-    }
-  }
-
   implicit object ParamRead extends TokensReader.Simple[Param] {
     def shortName = "param"
 
@@ -140,7 +129,7 @@ object CheckForIssues {
     logging: String,
     detail: String,
     nocache: Boolean,
-    params: Seq[Param],
+    @unused params: Seq[Param],
     directory: String,
     cacheDirectory: String
   ): Int = {
@@ -181,7 +170,6 @@ object CheckForIssues {
         .default()
         .withParser("OutlineSingle")
         .withAutoFlush(enabled = false)
-        .withExternalAnalysisMode(LoadAndRefreshAnalysis.shortName, Param.toMap(params))
         .withLoggingLevel(loggingLevel)
         .withCache(!nocache)
         .withCacheDirectory(cacheDirectory)

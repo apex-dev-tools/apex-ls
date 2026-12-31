@@ -11,14 +11,12 @@ import com.nawforce.apexlink.types.core.{
 }
 import com.nawforce.pkgforce.names.{Name, TypeName}
 import com.nawforce.pkgforce.parsers.{CLASS_NATURE, ENUM_NATURE, INTERFACE_NATURE}
-import com.nawforce.pkgforce.path.Location
-import io.github.shogowada.scala.jsonrpc.serializers.JSONRPCPickler.{macroRW, ReadWriter => RW}
+import upickle.default.{macroRW, ReadWriter => RW}
 
 case class CompletionItemLink(label: String, kind: String, detail: String = null)
 
 object CompletionItemLink {
   implicit val rw: RW[CompletionItemLink] = macroRW
-  implicit val rwLocation: RW[Location]   = macroRW
 
   def apply(td: TypeDeclaration): Option[CompletionItemLink] = {
     val detail = td.modifiers.map(_.name).mkString(" ")

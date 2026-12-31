@@ -146,8 +146,8 @@ python3 tools/load-benchmark/load-benchmark.py --workspace WS --parallelism 1,2,
 ### Block prefetch
 
 `--block-prefetch-threads N` sets how many threads parse method bodies ahead of the sequential
-validation loop, one of the counts the server accepts, `0`, `2` or `4`. A value the server would
-reject is refused here rather than silently ignored, and every result reports the count that was
+validation loop, one of the accepted counts, `0`, `2` or `4`. Any other value
+is refused here rather than silently ignored, and every result reports the count that was
 actually in force under `configuration.blockPrefetchThreads`, so a variant cannot claim a setting
 it did not have. To compare settings, interleave them:
 
