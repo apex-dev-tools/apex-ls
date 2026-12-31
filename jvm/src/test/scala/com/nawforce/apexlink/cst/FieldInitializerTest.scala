@@ -117,4 +117,26 @@ class FieldInitializerTest extends AnyFunSuite with TestHelper {
     assertNoErrors("Map<String, Integer> a = new Map<String, Integer>{'=' => 1}, b;")
     assertNoErrors("Integer a,\n  b\n = 2; Integer c = b;")
   }
+
+  test("Stray semicolon does not end the enclosing block or class") {
+    def assertIntact(member: String, column: Int): Unit = {
+      // The call fails if the class has lost the method after the error
+      val source =
+        s"public class Dummy {\n$member\nvoid after() {}\nvoid user() { after(); }\n}"
+      val errors = refreshErrors(source)
+      assert(
+        errors.startsWith(s"Syntax: line 2 at $column: extraneous input ';' expecting"),
+        member
+      )
+      assert(errors.linesIterator.length == 1, member)
+      assert(loadErrors(source).linesIterator.length == 1, member)
+      assert(loadErrors(source).startsWith(s"Syntax: line 2 at $column: "), member)
+    }
+
+    assertIntact("Integer f() { return 1;; }", 23)
+    assertIntact("void f() { ; }", 11)
+    assertIntact("void f() { Integer a = 1;; }", 25)
+    assertIntact("void f() { if (true) { return;; } }", 30)
+    assertIntact("class Inner { void f() { return;; } }", 32)
+  }
 }
