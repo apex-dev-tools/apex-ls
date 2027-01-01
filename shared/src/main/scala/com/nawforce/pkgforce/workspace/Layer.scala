@@ -46,7 +46,8 @@ case class NamespaceLayer(namespace: Option[Name], isGulped: Boolean, layers: Se
 case class ModuleLayer(
   projectPath: PathLike,
   relativePath: String,
-  dependencies: Seq[ModuleLayer]
+  dependencies: Seq[ModuleLayer],
+  isUnpackaged: Boolean = false
 ) {
 
   val path: PathLike = projectPath.join(relativePath)

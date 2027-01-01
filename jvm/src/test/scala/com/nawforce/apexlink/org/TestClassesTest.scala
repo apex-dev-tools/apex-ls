@@ -181,6 +181,67 @@ class TestClassesTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("Impacted queries include unpackaged tests only when their source file is supplied") {
+    FileSystemHelper.run(
+      Map(
+        "sfdx-project.json" ->
+          """{"packageDirectories":[{"path":"pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["autotests"]}}}""",
+        "pkg/Service.cls" -> "public class Service {}",
+        "pkg/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { @isTest static void checksService() { Service s; } }",
+        "autotests/ExtraTest.cls" ->
+          "@isTest private class ExtraTest { @isTest static void checksService() { Service s; } }",
+        "autotests/Broken.cls" -> "public class Broken { NonexistentType field; }"
+      )
+    ) { root =>
+      val org       = createOrg(root)
+      val service   = root.join("pkg/Service.cls").toString
+      val extraTest = root.join("autotests/ExtraTest.cls").toString
+
+      assert(getMessages(root.join("autotests/Broken.cls")).contains("NonexistentType"))
+      assert(org.getImpactedTestClasses(Array(service)).map(_.name).toSeq == Seq("ServiceTest"))
+      assert(org.getTestClassNames(Array(service)).toSeq == Seq("ServiceTest"))
+      assert(org.getTestClassItemsChanged(Array(service)).map(_.name).toSeq == Seq("ServiceTest"))
+      assert(
+        org.getImpactedTestClasses(Array(service, extraTest)).map(_.name).toSeq ==
+          Seq("ExtraTest", "ServiceTest")
+      )
+      assert(org.getTestClassNames(Array(extraTest)).toSeq == Seq("ExtraTest"))
+      assert(org.getTestClassItemsChanged(Array(extraTest)).map(_.name).toSeq == Seq("ExtraTest"))
+
+      assert(
+        org.getDeclaredTestClasses(Array.empty).map(_.name).toSeq == Seq("ExtraTest", "ServiceTest")
+      )
+      assert(org.getDeclaredTestClasses(Array(extraTest)).map(_.name).toSeq == Seq("ExtraTest"))
+      assert(org.getTestClassItems(Array(extraTest)).map(_.name).toSeq == Seq("ExtraTest"))
+      assert(
+        org.getTestMethodItems(Array(extraTest)).map(_.methodName).toSeq == Seq("checksService")
+      )
+    }
+  }
+
+  Seq("src/pkg/tests", "src/pkg", "src").foreach { unpackaged =>
+    test(s"Impacted queries include tests covered by a package directory and $unpackaged") {
+      FileSystemHelper.run(
+        Map(
+          "sfdx-project.json" ->
+            s"""{"packageDirectories":[{"path":"base"},{"path":"src/pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["$unpackaged"]}}}""",
+          "base/Service.cls" -> "public class Service {}",
+          "src/pkg/tests/ServiceTest.cls" ->
+            "@isTest private class ServiceTest { @isTest static void checksService() { Service s; } }",
+          "src/pkg-extra/ExtraTest.cls" ->
+            "@isTest private class ExtraTest { @isTest static void checksService() { Service s; } }"
+        )
+      ) { root =>
+        val org = createHappyOrg(root)
+        assert(
+          org.getTestClassNames(Array(root.join("base/Service.cls").toString)).toSeq ==
+            Seq("ServiceTest")
+        )
+      }
+    }
+  }
+
   test("Declared test classes support all and selected paths") {
     run(
       Map(

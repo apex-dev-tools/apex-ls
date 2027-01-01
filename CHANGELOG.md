@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Impacted-test discovery skips tests from `unpackagedMetadata` unless their Apex class file is
+  explicitly supplied or is also covered by a package directory. These tests are still analysed
+  and returned by declared-test queries (#618)
 - The `\s` escape in Apex strings, line continuations in `'''` literals, the `\_` and `\%` escapes
   in SOQL `LIKE` patterns, and Apex escapes or a leading comment in the search string of
   `[FIND '...']` no longer report syntax errors (#624)

@@ -109,14 +109,12 @@ class SFDXProject(val projectPath: PathLike, config: ValueWithPositions) {
     }
   })
 
-  private val extendedPackageDirectories = packageDirectories ++ unpackagedMetadata
-
   private val externalPackages =
     dependencies.flatMap(dependent => packageDependentLayers(localLogger, dependent))
 
   def metadataGlobs: Seq[String] = {
     val glob = MetadataDocument.extensionsGlob
-    (extendedPackageDirectories.map(packageDirectory => packageDirectory.relativePath) ++
+    ((packageDirectories ++ unpackagedMetadata).map(_.relativePath) ++
       externalPackages.flatMap(_.layers.map(layer => layer.pathRelativeTo(projectPath))) ++
       additionalNamespaces.map(gulpPath).map(pathParts => pathParts.mkString("/")))
       .map(prefix => s"$prefix/**/*.$glob")
@@ -143,12 +141,15 @@ class SFDXProject(val projectPath: PathLike, config: ValueWithPositions) {
       return Seq.empty
     }
 
-    val localModules = extendedPackageDirectories
+    val localModules = packageDirectories
       .foldLeft((Map[String, VersionedPackageLayer](), List[ModuleLayer]()))(
         foldPackageDirectory(logger)
       )
       ._2
       .reverse
+    val unpackagedModules = unpackagedMetadata.map(directory =>
+      ModuleLayer(projectPath, directory.relativePath, Seq.empty, isUnpackaged = true)
+    )
 
     val gulpLocalModule =
       if (additionalNamespaces.contains(namespace))
@@ -156,7 +157,12 @@ class SFDXProject(val projectPath: PathLike, config: ValueWithPositions) {
       else
         Seq()
 
-    val localPackage = NamespaceLayer(namespace, isGulped = false, gulpLocalModule ++ localModules)
+    val localPackage =
+      NamespaceLayer(
+        namespace,
+        isGulped = false,
+        gulpLocalModule ++ localModules ++ unpackagedModules
+      )
 
     if (!validatePackagePathsLocal(localPackage.layers, logger))
       return Seq.empty
