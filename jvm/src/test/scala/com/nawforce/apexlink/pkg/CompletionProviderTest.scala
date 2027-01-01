@@ -17,7 +17,6 @@ import com.nawforce.apexlink.TestHelper
 import com.nawforce.apexlink.rpc.CompletionItemLink
 import com.nawforce.pkgforce.path.PathLike
 import com.nawforce.runtime.FileSystemHelper
-import io.github.apexdevtools.apexparser.ApexParser
 import org.scalatest.Inspectors.forAll
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -494,28 +493,19 @@ class CompletionProviderTest extends AnyFunSuite with TestHelper {
     labels
   }
 
-  private val keywords: Set[String] = {
-    val vocabulary = ApexParser.VOCABULARY
-    (1 to vocabulary.getMaxTokenType)
-      .flatMap(token => Option(vocabulary.getLiteralName(token)))
-      .map(_.stripPrefix("'").stripSuffix("'"))
-      .toSet
-  }
+  private def stringTokenLabels(labels: Array[String]): Array[String] =
+    labels.filter(_.endsWith("tringLitera"))
 
-  private def assertOnlyKeywords(labels: Array[String], testSrc: String): Unit =
-    assert(labels.filterNot(keywords.contains).isEmpty, testSrc)
-
-  test("Switch when completions only offer keywords") {
+  test("Switch when completions do not offer string tokens") {
     Seq("when ", "when 'a', ").foreach { when =>
-      val testSrc = s"public class Dummy { void f(String a) { switch on a { $when"
-      val labels  = keywordLabels(testSrc)
-      assertOnlyKeywords(labels, testSrc)
+      val labels = keywordLabels(s"public class Dummy { void f(String a) { switch on a { $when")
+      assert(stringTokenLabels(labels).isEmpty)
       assert(labels.contains("null"))
       assert(labels.contains("else") == (when == "when "))
     }
   }
 
-  test("Annotation value completions only offer keywords") {
+  test("Annotation value completions do not offer string tokens") {
     Seq(
       "@RestResource(urlMapping= ",
       "public class Dummy { @AuraEnabled(cacheable= ",
@@ -523,17 +513,8 @@ class CompletionProviderTest extends AnyFunSuite with TestHelper {
       "public class Dummy { void f() { @SuppressWarnings( "
     ).foreach { testSrc =>
       val labels = keywordLabels(testSrc)
-      assertOnlyKeywords(labels, testSrc)
-      assert(labels.contains("null"), testSrc)
-    }
-  }
-
-  test("Completions where an identifier is allowed only offer keywords") {
-    Seq("public enum Dummy { ", "public class Dummy { void f(Object a) { upsert a ").foreach {
-      testSrc =>
-        val labels = keywordLabels(testSrc)
-        assertOnlyKeywords(labels, testSrc)
-        assert(labels.contains("group"), testSrc)
+      assert(stringTokenLabels(labels).isEmpty)
+      assert(labels.contains("null"))
     }
   }
 

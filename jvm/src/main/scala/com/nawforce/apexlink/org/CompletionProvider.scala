@@ -23,6 +23,7 @@ import com.nawforce.apexlink.types.core._
 import com.nawforce.pkgforce.documents.{ApexClassDocument, ApexTriggerDocument, MetadataDocument}
 import com.nawforce.pkgforce.names.TypeName
 import com.nawforce.pkgforce.path.PathLike
+import com.nawforce.runtime.parsers.StringTokens
 import com.vmware.antlr4c3.CodeCompletionCore
 import io.github.apexdevtools.apexparser.{ApexLexer, ApexParser}
 import org.antlr.v4.runtime.Token
@@ -85,12 +86,11 @@ trait CompletionProvider {
     val core = new CodeCompletionCore(parserAndCU._1, preferredRules.asJava, ignoredTokens.asJava)
     val candidates = core.collectCandidates(tokenAndIndex._2, parserAndCU._2, MAX_STATES)
 
-    // Generate a list of possible keyword matches. A token has a literal name only when its text is fixed,
-    // so this leaves out identifiers, numbers, strings & such like.
+    // Generate a list of possible keyword matches
     val keywords = candidates.tokens.asScala
       .filter(_._1 >= 1)
-      .flatMap(kv => Option(parserAndCU._1.getVocabulary.getLiteralName(kv._1)))
-      .map(literalName => stripQuotes(literalName))
+      .map(kv => parserAndCU._1.getVocabulary.getDisplayName(kv._1))
+      .map(keyword => stripQuotes(keyword))
       .map(keyword => CompletionItemLink(keyword, "Keyword"))
       .toArray
 
@@ -466,7 +466,7 @@ object CompletionProvider {
     ApexLexer.URSHIFT_ASSIGN,
     ApexLexer.ATSIGN,
     ApexLexer.INSTANCEOF
-  )
+  ) ++ StringTokens.all.map(Integer.valueOf(_))
   final val preferredRules: Set[Integer] =
     Set[Integer](ApexParser.RULE_typeRef, ApexParser.RULE_primary, ApexParser.RULE_creator)
 }
