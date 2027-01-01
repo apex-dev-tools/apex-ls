@@ -256,6 +256,51 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  private def outer(end: String): String =
+    s"""public class Outer {
+       | public abstract class Inner { public void x() {} }
+       | void q() {}
+       | void q() {}
+       | void r() { String s = 1; }
+       | void t() { Integer y = 1$end }
+       |}""".stripMargin
+
+  private val innerSub = "public class Foo extends Outer.Inner {\n void a() { Bar.help(); }\n}"
+
+  test("Abstract inner superclass") {
+    session("Outer.cls" -> outer(""), "Foo.cls" -> innerSub, "Bar.cls" -> bar) { s =>
+      s.write("Bar.cls", emptyBar)
+      val messages = s.messages("Outer.cls")
+      assert(messages.exists(_.contains("Method 'q' is a duplicate of an existing method")))
+      assert(messages.exists(_.contains("Incompatible types in assignment")))
+      assert(messages.exists(_.startsWith("Syntax")))
+      s.write("Bar.cls", bar)
+      s.write("Outer.cls", outer(";"))
+      s.write("Bar.cls", emptyBar)
+    }
+  }
+
+  test("Abstract inner superclass of a cached class") {
+    cachedSession("Outer.cls" -> outer(";"), "Foo.cls" -> innerSub, "Bar.cls" -> bar) { s =>
+      s.write("Bar.cls", emptyBar)
+      assert(s.messages("Outer.cls").nonEmpty)
+      s.write("Outer.cls", outer(";"))
+      s.write("Bar.cls", bar)
+    }
+  }
+
+  test("Abstract inner superclass with an outer class that is also validated") {
+    session(
+      "Outer.cls" -> outer(";").replace("void t() {", "void t() { Bar.help();"),
+      "Foo.cls"   -> innerSub,
+      "Bar.cls"   -> bar
+    ) { s =>
+      s.write("Bar.cls", emptyBar)
+      s.write("Bar.cls", bar)
+      assert(s.messages("Outer.cls").nonEmpty)
+    }
+  }
+
   test("Duplicate pages") {
     session(
       "a/A.page" -> "<apex:page controller='Bar'/>",

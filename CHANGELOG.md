@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer lost when a class, trigger or page is validated again after a refresh, or when only its
   `-meta.xml` file is refreshed. Errors that have been fixed in an abstract superclass no longer
   come back (#619)
+- Errors in a class are no longer lost when a class that extends one of its abstract inner classes is
+  validated again after a refresh (#619)
 - Duplicate fields and properties are now always reported, previously this needed something to use a
   field of the class (#619)
 - Completions no longer offer mangled token names such as `ntegerLitera` and `dentifie` as keywords.

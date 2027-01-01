@@ -383,11 +383,19 @@ trait PackageAPI extends Package {
     // Abstract super classes can hide method problems because they are not required to report diagnostics
     // and so are not identified as part of the missing set that needs re-evaluation. To work around this
     // we collect them and the path leading to for re-evaluation
-    val collectedTypes = mutable.Set[TypeDeclaration]()
+    val withSuperclasses = mutable.Set[TypeDeclaration]()
     tds.foreach(td =>
-      collectToAbstractSuperclasses(td, mutable.Set[TypeDeclaration](), collectedTypes)
+      collectToAbstractSuperclasses(td, mutable.Set[TypeDeclaration](), withSuperclasses)
     )
-    collectedTypes.addAll(tds)
+    withSuperclasses.addAll(tds)
+
+    // Issues are cleared by file, so an inner type must be validated as part of its outer type
+    val collectedTypes = withSuperclasses.toSet.map { td: TypeDeclaration =>
+      td match {
+        case apex: ApexDeclaration => apex.outermostTypeDeclaration
+        case other                 => other
+      }
+    }
 
     // Revalidate the expanded set of types, restoring issues that validation does not log. Validating a
     // summary logs nothing, its issues came from the cache, so they must be left in place.
