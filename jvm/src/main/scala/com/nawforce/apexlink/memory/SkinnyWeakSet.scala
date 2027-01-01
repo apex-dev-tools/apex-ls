@@ -69,6 +69,13 @@ final class SkinnyWeakSet[T <: AnyRef] {
       Iterator.empty
   }
 
+  def remove(t: T): Unit = {
+    if (setOf != null)
+      setOf.remove(t)
+    else if (arrayOf != null)
+      arrayOf.filterInPlace(ref => ref.get ne t)
+  }
+
   def toSet: Set[T] = {
     if (setOf != null)
       setOf.keys.toSet

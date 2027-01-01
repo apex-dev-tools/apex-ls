@@ -14,11 +14,14 @@
 
 package com.nawforce.apexlink.org
 
+import com.nawforce.apexlink.finding.TypeResolver.TypeCache
 import com.nawforce.apexlink.names.TypeNames
 import com.nawforce.apexlink.names.TypeNames.TypeNameUtils
+import com.nawforce.apexlink.opcst.OutlineParserFullDeclaration
 import com.nawforce.apexlink.types.apex.{FullDeclaration, SummaryDeclaration, TriggerDeclaration}
-import com.nawforce.apexlink.types.core.{DependentType, TypeId}
+import com.nawforce.apexlink.types.core.{DependencyHolder, DependentType, TypeId}
 import com.nawforce.apexlink.types.other.{
+  Component,
   ComponentDeclaration,
   InterviewDeclaration,
   LabelDeclaration,
@@ -33,6 +36,7 @@ import com.nawforce.pkgforce.stream._
 import com.nawforce.runtime.parsers.SourceData
 
 import scala.collection.immutable.ArraySeq
+import scala.collection.mutable
 
 trait ModuleRefresh {
   self: OPM.Module =>
@@ -55,14 +59,12 @@ trait ModuleRefresh {
       val doc = MetadataDocument(path).getOrElse(
         throw new IllegalArgumentException(s"Metadata type is not supported for '$path'")
       )
-      SyntaxIssues.retain(pkg.org.issues, relatedApexPaths(doc)) {
-        refreshDocument(doc)
-      }
+      refreshDocument(doc)
     }
   }
 
   /* Other files for the same class or trigger. Updating the index clears their issues as well, but they
-   * are not parsed again unless they were loaded from the cache, see reValidateControllingType(). */
+   * generally are not parsed again. */
   private def relatedApexPaths(doc: MetadataDocument): Seq[PathLike] = {
     doc match {
       case _: ApexClassDocument | _: ApexClassMetaDocument | _: ApexTriggerDocument |
@@ -80,9 +82,48 @@ trait ModuleRefresh {
   }
 
   private def refreshDocument(doc: MetadataDocument): Seq[(TypeId, Set[TypeId])] = {
+    val (sourceOpt, deleted) = doc match {
+      case _: LabelsDocument | _: PageDocument | _: ComponentDocument | _: FlowDocument =>
+        // Their generators read the source and report any read errors.
+        (None, !doc.path.isFile)
+      case _ =>
+        val source = resolveSource(doc.path)
+        (source, source.isEmpty)
+    }
+    val replacement = if (deleted) remainingApexSource(doc) else None
+    val retainedPaths =
+      relatedApexPaths(doc).filterNot(path => replacement.exists(_._1.path == path))
+    SyntaxIssues.retain(pkg.org.issues, retainedPaths) {
+      updateDocument(doc, sourceOpt, deleted, replacement)
+    }
+  }
+
+  private def remainingApexSource(doc: MetadataDocument): Option[(MetadataDocument, SourceData)] = {
+    doc match {
+      case _: ApexClassDocument | _: ApexTriggerDocument =>
+        val remaining = index
+          .get(doc.nature, doc.typeName(namespace))
+          .filter(other => other.path != doc.path && other.path.exists)
+        val metaDocs = remaining.collect { case meta: MetaMetadataDocument => meta }
+        if (metaDocs.isEmpty || metaDocs.exists(_.isActive)) {
+          remaining
+            .find(_.nature == doc.nature)
+            .flatMap(other => resolveSource(other.path).map(source => (other, source)))
+        } else {
+          None
+        }
+      case _ => None
+    }
+  }
+
+  private def updateDocument(
+    doc: MetadataDocument,
+    sourceOpt: Option[SourceData],
+    deleted: Boolean,
+    replacement: Option[(MetadataDocument, SourceData)]
+  ): Seq[(TypeId, Set[TypeId])] = {
     // Update internal document tracking
-    val sourceOpt = resolveSource(doc.path)
-    if (sourceOpt.isEmpty) {
+    if (deleted) {
       pkg.org.issueManager.pop(doc.path)
       if (!index.remove(doc)) {
         LoggerOps.debug(s"Refresh of deleted ${doc.path} was not in use, ignoring.")
@@ -94,31 +135,103 @@ trait ModuleRefresh {
     }
 
     // Create type & forward holders to limit need for invalidation chaining
-    createTypes(doc, sourceOpt) match {
+    replacement match {
+      case Some((survivor: ApexClassDocument, source)) => restoreClass(doc, survivor, source)
+      case Some((survivor, source)) => updateTypes(doc, createTypes(survivor, Some(source)))
+      case None                     => updateTypes(doc, createTypes(doc, sourceOpt))
+    }
+  }
+
+  /* Load as StreamDeployer does, so that the same classes are available as after a cold load. The outline
+   * parser accepts errors in method bodies, the full parser is used if it, or validation, fails. */
+  private def restoreClass(
+    doc: MetadataDocument,
+    survivor: ApexClassDocument,
+    source: SourceData
+  ): Seq[(TypeId, Set[TypeId])] = {
+    OutlineParserFullDeclaration
+      .toFullDeclaration(survivor, source, this)
+      .flatMap(newType => {
+        val holders = replaceWithHolders(newType)
+        Option.when(newType.tryValidate())(Seq((TypeId(this, doc.typeName(namespace)), holders)))
+      })
+      .getOrElse(
+        updateTypes(
+          doc,
+          Some(FullDeclaration.create(this, survivor, source, forceConstruct = false).toSeq)
+        )
+      )
+  }
+
+  private def updateTypes(
+    doc: MetadataDocument,
+    newDeclarations: Option[Seq[DependentType]]
+  ): Seq[(TypeId, Set[TypeId])] = {
+    newDeclarations match {
       case None => reValidateControllingType(doc) // doc can't create a type (i.e. meta files)
       case Some(newTypes) =>
         val typeId = TypeId(this, doc.typeName(namespace))
         if (newTypes.nonEmpty) {
           newTypes.map(newType => {
-            val existingType = getDependentType(newType.typeName)
-            val holders = existingType
-              .map(_.getTypeDependencyHolders)
-              .getOrElse(DependentType.emptyTypeDependencyHolders)
-            newType.setTypeDependencyHolders(holders)
-
-            // Update and validate
-            replaceType(newType.typeName, Some(newType))
+            val previousControllers =
+              getDependentType(newType.typeName).map(detachVisualforceHolders).getOrElse(Set.empty)
+            val holders = replaceWithHolders(newType)
             newType.safeValidate()
-            (typeId, holders.toSet)
+            updateControllerUsage(newType, previousControllers)
+            (typeId, holders)
           })
         } else {
-          val existingType = getDependentType(typeId.typeName)
-          val holders = existingType
-            .map(_.getTypeDependencyHolders)
-            .getOrElse(DependentType.emptyTypeDependencyHolders)
+          val holders = typeHolders(typeId.typeName)
           removeTypes(doc)
           Seq((typeId, holders.toSet))
         }
+    }
+  }
+
+  private def typeHolders(typeName: TypeName) =
+    getDependentType(typeName)
+      .map(_.getTypeDependencyHolders)
+      .getOrElse(DependentType.emptyTypeDependencyHolders)
+
+  /* Replace a type, forwarding the holders of the existing type, which are returned. */
+  private def replaceWithHolders(newType: DependentType): Set[TypeId] = {
+    val holders = typeHolders(newType.typeName)
+    newType.setTypeDependencyHolders(holders)
+    replaceType(newType.typeName, Some(newType))
+    holders.toSet
+  }
+
+  private def visualforceControllers(td: DependentType): Set[TypeId] = {
+    td match {
+      case pages: PageDeclaration => pages.localControllerDependencies
+      case _: ComponentDeclaration =>
+        val controllers = mutable.Set[TypeId]()
+        td.gatherDependencies(controllers, apexOnly = true, outerTypesOnly = true, new TypeCache())
+        controllers.toSet
+      case _ => Set.empty
+    }
+  }
+
+  private def detachVisualforceHolders(td: DependentType): Set[TypeId] = {
+    val holders: Seq[DependencyHolder] = td match {
+      case pages: PageDeclaration => pages.localPages
+      case components: ComponentDeclaration =>
+        components.components.collect { case component: Component => component }
+      case _ => Seq.empty
+    }
+    holders.foreach(holder => holder.dependencies().foreach(_.removeDependencyHolder(holder)))
+    visualforceControllers(td)
+  }
+
+  private def updateControllerUsage(td: DependentType, previous: Set[TypeId]): Unit = {
+    val current = visualforceControllers(td)
+    val removed = previous diff current
+    (removed ++ (current diff previous)).foreach { id =>
+      id.module.moduleType(id.typeName).collect { case controller: DependentType =>
+        if (removed.contains(id))
+          controller.removeTypeDependencyHolder(td.typeId)
+        pkg.org.pluginsManager.createPlugin(controller)
+      }
     }
   }
 
@@ -176,9 +289,17 @@ trait ModuleRefresh {
   }
 
   private def createLabelDeclaration(): LabelDeclaration = {
-    val events = LabelGenerator.iterator(index)
+    LabelDeclaration(this).merge(metadataStream(LabelNature, LabelGenerator.iterator(index)))
+  }
+
+  private def metadataStream(
+    nature: MetadataNature,
+    events: => Iterator[PackageEvent]
+  ): PackageStream = {
+    index.revalidate(nature)
     val stream = new PackageStream(ArraySeq.unsafeWrapArray(events.toArray))
-    LabelDeclaration(this).merge(stream)
+    stream.issues.foreach(_.issues.foreach(pkg.org.issues.add))
+    stream
   }
 
   private def createTypes(
@@ -224,19 +345,19 @@ trait ModuleRefresh {
         Seq(createLabelDeclaration())
 
       case _: PageDocument =>
-        val events = PageGenerator.iterator(index)
-        val stream = new PackageStream(ArraySeq.unsafeWrapArray(events.toArray))
-        Seq(PageDeclaration(this).merge(stream))
+        Seq(PageDeclaration(this).merge(metadataStream(PageNature, PageGenerator.iterator(index))))
 
       case _: ComponentDocument =>
-        val events = ComponentGenerator.iterator(index)
-        val stream = new PackageStream(ArraySeq.unsafeWrapArray(events.toArray))
-        Seq(ComponentDeclaration(this).merge(stream))
+        Seq(
+          ComponentDeclaration(this)
+            .merge(metadataStream(ComponentNature, ComponentGenerator.iterator(index)))
+        )
 
       case _: FlowDocument =>
-        val events = FlowGenerator.iterator(index)
-        val stream = new PackageStream(ArraySeq.unsafeWrapArray(events.toArray))
-        Seq(InterviewDeclaration(this).merge(stream))
+        Seq(
+          InterviewDeclaration(this)
+            .merge(metadataStream(FlowNature, FlowGenerator.iterator(index)))
+        )
     }
   }
 

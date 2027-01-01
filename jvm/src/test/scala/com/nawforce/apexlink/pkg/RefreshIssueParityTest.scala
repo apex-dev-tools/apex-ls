@@ -4,9 +4,11 @@
 package com.nawforce.apexlink.pkg
 
 import com.nawforce.apexlink.TestHelper
+import com.nawforce.apexlink.names.TypeNames
 import com.nawforce.apexlink.org.OPM
 import com.nawforce.apexlink.plugins.UnusedPlugin
 import com.nawforce.pkgforce.documents.ParsedCache
+import com.nawforce.pkgforce.names.{Name, TypeIdentifier, TypeName}
 import com.nawforce.pkgforce.path.PathLike
 import com.nawforce.runtime.FileSystemHelper
 import org.scalatest.Assertion
@@ -40,18 +42,27 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
       refresh(name)
     }
 
-    def delete(name: String): Assertion = {
-      pathOf(name).delete()
-      refresh(name)
+    def delete(names: String*): Assertion = {
+      names.foreach(name => pathOf(name).delete())
+      refresh(names: _*)
     }
 
     def messages(name: String): Seq[String] =
       issuesOf(org).getOrElse(pathOf(name).toString, Seq.empty)
 
-    private def refresh(name: String): Assertion = {
-      org.unmanaged.refresh(pathOf(name), highPriority = true)
+    def apexDependencies(typeName: TypeName): Set[TypeIdentifier] =
+      org.unmanaged
+        .getDependencies(
+          TypeIdentifier(None, typeName),
+          outerInheritanceOnly = false,
+          apexOnly = true
+        )
+        .toSet
+
+    private def refresh(names: String*): Assertion = {
+      org.unmanaged.refreshAll(names.map(pathOf).toArray)
       org.flush()
-      withClue(s"After refresh of $name: ") {
+      withClue(s"After refresh of ${names.mkString(", ")}: ") {
         assert(issuesOf(org) == coldIssues(root))
       }
     }
@@ -226,6 +237,88 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("Deleting one of two class files clears errors in dependants of the restored class") {
+    session("a/Bar.cls" -> bar, "b/Bar.cls" -> emptyBar, "Foo.cls" -> foo(";")) { s =>
+      assert(s.messages("a/Bar.cls").exists(_.contains("Duplicate for type")))
+      assert(s.messages("Foo.cls").exists(_.contains("No matching method")))
+
+      s.delete("b/Bar.cls")
+      assert(!s.messages("a/Bar.cls").exists(_.contains("Duplicate for type")))
+      assert(!s.messages("Foo.cls").exists(_.startsWith("Missing")))
+
+      s.write("a/Bar.cls", emptyBar)
+      assert(s.messages("Foo.cls").exists(_.contains("No matching method")))
+      s.write("a/Bar.cls", bar)
+    }
+  }
+
+  test("Deleting one of two class files revalidates previously clean dependants") {
+    session("a/Bar.cls" -> emptyBar, "b/Bar.cls" -> bar, "Foo.cls" -> foo(";")) { s =>
+      assert(!s.messages("Foo.cls").exists(_.startsWith("Missing")))
+      s.delete("b/Bar.cls")
+      assert(s.messages("Foo.cls") == Seq(missingHelp(3, 2, 12)))
+      s.write("a/Bar.cls", bar)
+      assert(!s.messages("Foo.cls").exists(_.startsWith("Missing")))
+    }
+  }
+
+  test("Restored classes are revalidated when another class is restored in the same batch") {
+    session(
+      "a/Bar.cls" -> "public class Bar { void use() { Baz.help(); } }",
+      "a/Baz.cls" -> "public class Baz { void use() { Bar.help(); } }",
+      "b/Bar.cls" -> bar,
+      "b/Baz.cls" -> bar.replace("Bar", "Baz")
+    ) { s =>
+      s.delete("b/Bar.cls", "b/Baz.cls")
+      assert(s.messages("a/Bar.cls").exists(_.contains("No matching method")))
+      assert(s.messages("a/Baz.cls").exists(_.contains("No matching method")))
+    }
+  }
+
+  test("Restored class with a method body syntax error is available to dependants") {
+    def source(end: String): String =
+      s"public class Bar {\n public static void help() { Integer x = 1$end }\n}"
+    session("a/Bar.cls" -> source(""), "b/Bar.cls" -> bar, "Foo.cls" -> foo(";")) { s =>
+      s.delete("b/Bar.cls")
+      assert(s.messages("a/Bar.cls").count(_.startsWith("Syntax")) == 1)
+      assert(!s.messages("Foo.cls").exists(_.startsWith("Missing")))
+
+      s.write("Foo.cls", foo("; Bar.help()"))
+      s.write("Foo.cls", foo(";"))
+      s.write("a/Bar.cls", source(";"))
+      assert(!s.messages("a/Bar.cls").exists(_.startsWith("Syntax")))
+    }
+  }
+
+  test("Surviving class that can not be parsed is not restored") {
+    session(
+      "a/Bar.cls" -> "public class Bar {\n public static void help( {}\n}",
+      "b/Bar.cls" -> bar,
+      "Foo.cls"   -> foo(";")
+    ) { s =>
+      s.delete("b/Bar.cls")
+      assert(s.messages("a/Bar.cls").exists(_.startsWith("Syntax")))
+      assert(s.messages("Foo.cls").exists(_.startsWith("Missing")))
+      s.write("a/Bar.cls", bar)
+      assert(!s.messages("Foo.cls").exists(_.startsWith("Missing")))
+    }
+  }
+
+  test("Deleting one of two trigger files keeps the remaining trigger") {
+    session(
+      "a/Foo.trigger" -> "trigger Foo on Account (before insert) { Bar.help(); Integer x = 1 }",
+      "b/Foo.trigger" -> "trigger Foo on Account (before insert) { Bar.help(); }",
+      "Bar.cls"       -> bar
+    ) { s =>
+      assert(s.messages("a/Foo.trigger").exists(_.contains("Duplicate for type")))
+      s.delete("b/Foo.trigger")
+      assert(s.messages("a/Foo.trigger").exists(_.startsWith("Syntax")))
+      assert(!s.messages("a/Foo.trigger").exists(_.contains("Duplicate for type")))
+      s.write("Bar.cls", emptyBar)
+      assert(s.messages("a/Foo.trigger").exists(_.contains("No matching method")))
+    }
+  }
+
   test("Replaced superclass is not validated again") {
     def base(end: String): String =
       s"public abstract class Base {\n public abstract void c();\n void b() { Integer y = 1$end }\n}"
@@ -309,6 +402,69 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
     ) { s =>
       s.write("Bar.cls", emptyBar)
       assert(s.messages("a/A.page").length == 1)
+    }
+  }
+
+  Seq(
+    ("CustomLabels.labels", "<CustomLabels xmlns='http://soap.sforce.com/2006/04/metadata'/>", "<"),
+    ("A.page", "<apex:page/>", "<apex:page"),
+    ("A.component", "<apex:component/>", "<apex:page/>")
+  ).foreach { case (path, valid, invalid) =>
+    test(s"Refresh reports and clears read errors for $path") {
+      val other = s"other/B.${path.split('.').last}"
+      session(path -> valid, other -> valid) { s =>
+        s.write(path, invalid)
+        assert(s.messages(path).size == 1)
+        s.write(other, invalid)
+        assert(s.messages(path).size == 1)
+        assert(s.messages(other).size == 1)
+        s.write(path, valid)
+        assert(s.messages(path).isEmpty)
+        s.write(other, valid)
+        assert(s.messages(other).isEmpty)
+      }
+    }
+  }
+
+  test("Flow refresh has the same issue behaviour as cold load for opaque source") {
+    session("A.flow" -> "<Flow/>", "B.flow" -> "<Flow/>") { s =>
+      s.write("A.flow", "<")
+      assert(s.messages("A.flow").isEmpty)
+      s.write("B.flow", "<")
+      s.write("A.flow", "<Flow/>")
+      s.delete("B.flow")
+    }
+  }
+
+  Seq("page", "component").foreach { kind =>
+    test(s"Controller becomes unused when its last $kind is deleted") {
+      val source = s"<apex:$kind controller='Bar'/>"
+      val first  = s"A.$kind"
+      val second = s"B.$kind"
+      session(first -> source, second -> source, "Bar.cls" -> bar) { s =>
+        assert(s.messages("Bar.cls").isEmpty)
+        s.delete(first)
+        assert(s.messages("Bar.cls").isEmpty)
+        s.delete(second)
+        assert(s.messages("Bar.cls").exists(_.contains("Unused class 'Bar'")))
+        s.write(first, source)
+        assert(s.messages("Bar.cls").isEmpty)
+      }
+    }
+  }
+
+  test("Controller becomes unused when a page exposed by another module is deleted") {
+    session(
+      "sfdx-project.json" ->
+        """{"packageDirectories": [{"path": "base"}, {"path": "app", "default": true}]}""",
+      "base/Bar.cls" -> bar,
+      "base/A.page"  -> "<apex:page controller='Bar'/>",
+      "app/Foo.cls"  -> "public class Foo {}"
+    ) { s =>
+      assert(s.messages("base/Bar.cls").isEmpty)
+      assert(s.apexDependencies(TypeNames.Page) == Set(TypeIdentifier(None, TypeName(Name("Bar")))))
+      s.delete("base/A.page")
+      assert(s.messages("base/Bar.cls").exists(_.contains("Unused class 'Bar'")))
     }
   }
 

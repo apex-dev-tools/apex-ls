@@ -63,6 +63,10 @@ trait DependentType extends TypeDeclaration {
     typeDependencyHolders = holders
   }
 
+  def removeTypeDependencyHolder(typeId: TypeId): Unit = {
+    getTypeDependencyHolders.remove(typeId)
+  }
+
   /** Add a single type dependency holders for this type.
     */
   def addTypeDependencyHolder(typeId: TypeId): Unit = {
@@ -95,6 +99,10 @@ trait DependentType extends TypeDeclaration {
   def propagateOuterDependencies(typeCache: TypeCache): Unit = {
     val dependsOn = mutable.Set[TypeId]()
     gatherDependencies(dependsOn, apexOnly = false, outerTypesOnly = true, typeCache)
+    propagateOuterDependencies(dependsOn)
+  }
+
+  protected def propagateOuterDependencies(dependsOn: Iterable[TypeId]): Unit = {
     dependsOn.foreach(dependentTypeName =>
       getOutermostDeclaration(dependentTypeName).map(_.addTypeDependencyHolder(this.typeId))
     )

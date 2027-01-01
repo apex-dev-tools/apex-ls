@@ -44,9 +44,12 @@ class DocumentIndex(
 
   // Run scanner to prime the index & then validate everything
   DocumentIndex.indexPath(path, ignore, this)
-  documents.foreach(byNature => {
-    byNature._2.foreach(byTypename => validator.validate(byNature._1, byTypename._2))
-  })
+  documents.keysIterator.foreach(revalidate)
+
+  /** Refresh the metadata diagnostics before rebuilding every declaration of this nature. */
+  def revalidate(nature: MetadataNature): Unit = {
+    get(nature).valuesIterator.foreach(validator.validate(nature, _))
+  }
 
   def size: Int = documents.values.map(_.values.size).sum
 

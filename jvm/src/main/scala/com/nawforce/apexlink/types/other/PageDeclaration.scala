@@ -95,6 +95,8 @@ final case class PageDeclaration(
 
   override lazy val isComplete: Boolean           = !module.pkg.hasGhosted
   override val fields: ArraySeq[FieldDeclaration] = pages
+  // Inherited pages are already validated by the module that owns their source.
+  private[apexlink] val localPages: ArraySeq[Page] = pages.filter(_.module == module)
 
   /** Create new pages from merging those in the provided stream */
   def merge(stream: PackageStream): PageDeclaration = {
@@ -110,9 +112,15 @@ final case class PageDeclaration(
   override protected def validate(): Unit = {
     // We may create multiple Pages for each .page file to handle namespaces
     // We only want to validate one of them to avoid duplicate diagnostics
-    val uniquePages = pages.map(page => (page.location.path, page)).toMap.values
+    val uniquePages = localPages.map(page => (page.location.path, page)).toMap.values
     uniquePages.foreach(_.validate())
-    propagateOuterDependencies(new TypeCache())
+    propagateOuterDependencies(localControllerDependencies)
+  }
+
+  private[apexlink] def localControllerDependencies: Set[TypeId] = {
+    val controllers = mutable.Set[TypeId]()
+    gatherPageDependencies(localPages, controllers, apexOnly = true, outerTypesOnly = true)
+    controllers.toSet
   }
 
   override def gatherDependencies(
@@ -121,11 +129,20 @@ final case class PageDeclaration(
     outerTypesOnly: Boolean,
     typeCache: TypeCache
   ): Unit = {
+    gatherPageDependencies(pages, dependsOn, apexOnly, outerTypesOnly)
+    if (!apexOnly)
+      module.baseModules.foreach(bp => dependsOn.add(bp.pages.typeId))
+  }
+
+  private def gatherPageDependencies(
+    pages: ArraySeq[Page],
+    dependsOn: mutable.Set[TypeId],
+    apexOnly: Boolean,
+    outerTypesOnly: Boolean
+  ): Unit = {
     val dependents = mutable.Set[Dependent]()
     pages.foreach(page => page.dependencies().foreach(dependents.add))
     DependentType.dependentsToTypeIds(module, dependents, apexOnly, outerTypesOnly, dependsOn)
-    if (!apexOnly)
-      module.baseModules.foreach(bp => dependsOn.add(bp.pages.typeId))
   }
 }
 

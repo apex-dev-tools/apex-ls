@@ -68,6 +68,11 @@ trait Dependent extends IdentityEquality {
       dependencyHolders = new SkinnyWeakSet[DependencyHolder]()
     dependencyHolders.add(dependencyHolder)
   }
+
+  def removeDependencyHolder(dependencyHolder: DependencyHolder): Unit = {
+    if (dependencyHolders != null)
+      dependencyHolders.remove(dependencyHolder)
+  }
 }
 
 /** Holder of a dependencies, */

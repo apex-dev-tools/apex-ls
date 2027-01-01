@@ -68,6 +68,13 @@ final class SkinnySet[T <: AnyRef] {
       Set.empty
   }
 
+  def remove(t: T): Unit = {
+    if (setOf != null)
+      setOf.remove(t)
+    else if (arrayOf != null)
+      arrayOf.filterInPlace(_ != t)
+  }
+
   def toIterable: mutable.Iterable[T] = {
     if (setOf != null) {
       setOf

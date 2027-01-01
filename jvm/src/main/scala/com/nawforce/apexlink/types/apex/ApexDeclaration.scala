@@ -210,7 +210,7 @@ trait ApexFieldLike extends FieldDeclaration with Referenceable with DocSummaryP
 trait ApexDeclaration extends DependentType with IdLocatable with DocSummaryProvider {
 
   val module: OPM.Module
-  val isEntryPoint: Boolean
+  def isEntryPoint: Boolean
 
   /** Calculate a hash for the source code of the declaration */
   def sourceHash: Int
@@ -346,7 +346,7 @@ trait ApexClassDeclaration extends ApexDeclaration with DependencyHolder with Re
       })
   }
 
-  lazy val isPageController: Boolean = {
+  def isPageController: Boolean = {
     getTypeDependencyHolders.toIterable.exists(tid =>
       tid.typeName == TypeNames.Page || tid.typeName == TypeNames.Component
     )
@@ -365,7 +365,7 @@ trait ApexClassDeclaration extends ApexDeclaration with DependencyHolder with Re
     ).exists(implements(_, ignoreGenerics = true))
   }
 
-  override lazy val isEntryPoint: Boolean = {
+  override def isEntryPoint: Boolean = {
     outerTypeName.isEmpty && isExternallyVisible || hasExternalMembers || isPageController || isAsync
   }
 
