@@ -31,52 +31,12 @@ case object OutlineParserMultithreaded extends AvailableParser {
   override def toString = "Outline Parser - Multithreaded"
 }
 
-/** Deprecated, external analysis provider (SPI) support has been removed and this no longer has
-  * any effect.
-  */
-sealed trait AnalysisMode {
-  val shortName: String         = toString.toLowerCase
-  override def toString: String = shortName
-}
-case object NoAnalysis extends AnalysisMode {
-  override def toString: String = "NoAnalysis"
-}
-case object RefreshAnalysis extends AnalysisMode {
-  override def toString: String = "RefreshAnalysis"
-}
-case object LoadAndRefreshAnalysis extends AnalysisMode {
-  override def toString: String = "LoadAndRefreshAnalysis"
-}
-
 /** Indexer configuration settings, if file events are observed at an interval < rescanTriggerTimeMs
   * a re-scan is queued. The re-scan is performed after quietPeriodForRescanMs has elapsed without
   * any further file events. Both must be non-zero for the indexer to be active.
   */
 case class IndexerConfiguration(rescanTriggerTimeMs: Long, quietPeriodForRescanMs: Long) {
   val enabled: Boolean = rescanTriggerTimeMs > 0 && quietPeriodForRescanMs > 0
-}
-
-/** Deprecated, external analysis provider (SPI) support has been removed and this no longer has
-  * any effect. Retained as a no-op stub to avoid breaking existing clients.
-  */
-case class ExternalAnalysisConfiguration(
-  mode: AnalysisMode,
-  params: Map[String, List[(String, List[String])]]
-)
-
-object ExternalAnalysisConfiguration {
-  def apply(
-    mode: String,
-    params: Map[String, List[(String, List[String])]] = Map()
-  ): ExternalAnalysisConfiguration = {
-    val analysisMode = mode.toLowerCase match {
-      case NoAnalysis.shortName             => NoAnalysis
-      case RefreshAnalysis.shortName        => RefreshAnalysis
-      case LoadAndRefreshAnalysis.shortName => LoadAndRefreshAnalysis
-      case _ => throw new IllegalArgumentException(s"Unexpected analysis mode '$mode'")
-    }
-    new ExternalAnalysisConfiguration(analysisMode, params)
-  }
 }
 
 /** Collection of Ops functions for changing global behaviours */
@@ -86,7 +46,6 @@ object ServerOps {
   val validBlockPrefetchThreads: Seq[Int] = Seq(0, 2, 4)
 
   private var autoFlush                      = true
-  private val defaultExternalAnalysis        = ExternalAnalysisConfiguration(RefreshAnalysis, Map())
   private var currentParser: AvailableParser = OutlineParserMultithreaded
   private var indexerConfiguration           = IndexerConfiguration(0, 0)
   @volatile private var blockPrefetchThreads =
@@ -100,22 +59,6 @@ object ServerOps {
     val current = autoFlush
     autoFlush = enable
     current
-  }
-
-  def getExternalAnalysis: ExternalAnalysisConfiguration = {
-    LoggerOps.info(
-      "getExternalAnalysis is deprecated and no longer has any effect. " +
-        "External analysis provider (SPI) support has been removed."
-    )
-    defaultExternalAnalysis
-  }
-
-  def setExternalAnalysis(config: ExternalAnalysisConfiguration): ExternalAnalysisConfiguration = {
-    LoggerOps.info(
-      "setExternalAnalysis is deprecated and no longer has any effect. " +
-        "External analysis provider (SPI) support has been removed."
-    )
-    defaultExternalAnalysis
   }
 
   def getCurrentParser: AvailableParser = {
