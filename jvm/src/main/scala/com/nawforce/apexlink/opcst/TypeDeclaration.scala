@@ -4,6 +4,7 @@
 package com.nawforce.apexlink.opcst
 
 import io.github.apexdevtools.types.base.{
+  Annotation => OPAnnotation,
   UnresolvedTypeRef,
   IdWithLocation => OPId,
   Location => OPLocation,
@@ -50,7 +51,7 @@ import com.nawforce.pkgforce.modifiers.{
   ModifierResults
 }
 import com.nawforce.pkgforce.names.{Names, TypeName}
-import com.nawforce.pkgforce.path.PathLike
+import com.nawforce.pkgforce.path.{Location, PathLike}
 import com.nawforce.runtime.parsers.{CodeParser, Source, SourceData}
 import com.nawforce.runtime.platform.OutlineParserLocationOps.stampLocation
 import com.nawforce.runtime.platform.OutlineParserModifierOps.{
@@ -231,6 +232,7 @@ private[opcst] object OutlineParserClassDeclaration {
     outerType: ThisType
   ): Option[ClassDeclaration] = {
 
+    OutlineParserAnnotationStrings.check(source, ic.annotations)
     val modifierResults =
       classModifiers(path, ic.id, ic.location, ic.annotations, ic.modifiers, outer = false)
     val thisType = outerType.asInner(ic.id.name)
@@ -256,6 +258,7 @@ private[opcst] object OutlineParserInterfaceDeclaration {
   ): Option[InterfaceDeclaration] = {
 
     val thisType = outerType.asInner(ii.id.name)
+    OutlineParserAnnotationStrings.check(source, ii.annotations)
     val modifierResults =
       interfaceModifiers(path, ii.id, ii.location, ii.annotations, ii.modifiers, outer = false)
     val rv =
@@ -326,6 +329,7 @@ private[opcst] object OutlineParserEnumDeclaration {
     source: Source,
     outerType: ThisType
   ): Option[EnumDeclaration] = {
+    OutlineParserAnnotationStrings.check(source, ie.annotations)
     val modifierResults =
       enumModifiers(path, ie.id, ie.location, ie.annotations, ie.modifiers, outer = false)
     val thisType = outerType.asInner(ie.id.name)
@@ -412,6 +416,7 @@ private[opcst] object OutlineParserClassBodyDeclaration {
     thisType: ThisType
   ): Option[ClassBodyDeclaration] = {
 
+    OutlineParserAnnotationStrings.check(source, cd.annotations)
     val modifierResults =
       constructorModifiers(path, cd.id, cd.annotations, cd.modifiers)
     val qualifiedName = QualifiedName(cd.qname.parts.map(id => Names(id.name)).toIndexedSeq)
@@ -456,6 +461,7 @@ private[opcst] object OutlineParserClassBodyDeclaration {
     thisType: ThisType
   ): Option[ClassBodyDeclaration] = {
 
+    OutlineParserAnnotationStrings.check(source, md.annotations)
     val modifierResults =
       classMethodModifiers(path, md.id, md.annotations, md.modifiers, ownerInfo, isOuter)
 
@@ -520,6 +526,7 @@ private[opcst] object OutlineParserClassBodyDeclaration {
     thisType: ThisType
   ): Option[ClassBodyDeclaration] = {
 
+    OutlineParserAnnotationStrings.check(source, md.annotations)
     val modifierResults =
       interfaceMethodModifiers(path, md.id, md.annotations, md.modifiers, ownerInfo)
 
@@ -622,11 +629,18 @@ private[opcst] object OutlineParserClassBodyDeclaration {
     source: Source,
     typeName: TypeName,
     isReadOnly: Boolean,
-    init: Option[Expression] = None
+    init: Option[OutlineParserFieldInitializer] = None
   ): VariableDeclarator = {
-    val vd =
-      VariableDeclarator(typeName, isReadOnly, OutlineParserId.construct(id, source.path), init)
-    stampLocation(vd, id.location, source.path)
+    val identifier = OutlineParserId.construct(id, source.path)
+    val vd         = VariableDeclarator(typeName, isReadOnly, identifier, init.map(_.expression))
+    val location   = init.fold(identifier.location.location)(_.location)
+    vd.setLocation(
+      source.path,
+      location.startLine,
+      location.startPosition,
+      location.endLine,
+      location.endPosition
+    )
     vd
   }
 
@@ -683,6 +697,7 @@ private[opcst] object OutlineParserClassBodyDeclaration {
       }
     }
 
+    OutlineParserAnnotationStrings.check(source, pd.annotations)
     val modifierResults =
       fieldModifiers(
         path,
@@ -724,34 +739,71 @@ private[opcst] object OutlineParserClassBodyDeclaration {
   }
 }
 
-/** Parses field initializers with the same rule as is used to parse a whole class, so that they give
-  * the same errors. The outline parser returns a field for each name in a declaration, these share a
-  * single parse.
+private[opcst] final case class OutlineParserFieldInitializer(
+  expression: Expression,
+  location: Location
+)
+
+/** Reparse a field declaration only if it has an initializer or an unexpected token after a name.
+  * The outline parser returns one field per name, so all names in a declaration share a parse.
   */
 private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boolean) {
   private type Position = (Int, Int)
 
-  private var declarationStart: Int                   = -1
-  private var initializers: Map[Position, Expression] = Map.empty
+  private var declarationStart                                           = -1
+  private var parsed                                                     = false
+  private var initializers: Map[Position, OutlineParserFieldInitializer] = Map.empty
 
-  def of(fd: OPFieldDeclaration): Option[Expression] = {
-    val start = typeLocation(fd).startByteOffset
-    if (start != declarationStart) {
-      declarationStart = start
-      initializers = parse(fd)
+  def of(fd: OPFieldDeclaration): Option[OutlineParserFieldInitializer] = {
+    val from = fd.typeRef.asInstanceOf[UnresolvedTypeRef].typeNameSegments(0).id.location
+    if (from.startByteOffset != declarationStart) {
+      declarationStart = from.startByteOffset
+      parsed = false
+      initializers = Map.empty
+      OutlineParserAnnotationStrings.check(source, fd.annotations)
     }
-    initializers.get((fd.id.location.startLine, fd.id.location.startLineOffset))
+    val id  = fd.id.location
+    val end = fd.bodyLocation.get
+    if (!parsed && needsParse(id.endByteOffset, end.endByteOffset)) {
+      initializers = parse(from, end)
+      parsed = true
+    }
+    initializers.get((id.startLine, id.startLineOffset))
   }
 
-  private def typeLocation(fd: OPFieldDeclaration): OPLocation =
-    fd.typeRef.asInstanceOf[UnresolvedTypeRef].typeNameSegments(0).id.location
+  private def needsParse(afterName: Int, end: Int): Boolean = {
+    val bytes = source.code.source
+    val limit = source.code.offset + end
 
-  private def parse(fd: OPFieldDeclaration): Map[Position, Expression] = {
-    val from = typeLocation(fd)
+    @scala.annotation.tailrec
+    def nextToken(index: Int): Boolean = {
+      if (index >= limit) return true
+
+      bytes(index) match {
+        case ',' | ';'                => false
+        case ' ' | '\t' | '\r' | '\n' => nextToken(index + 1)
+        case '/' if index + 1 < limit && bytes(index + 1) == '/' =>
+          var pos = index + 2
+          while (pos < limit && bytes(pos) != '\r' && bytes(pos) != '\n') pos += 1
+          nextToken(pos)
+        case '/' if index + 1 < limit && bytes(index + 1) == '*' =>
+          var pos = index + 2
+          while (pos + 1 < limit && !(bytes(pos) == '*' && bytes(pos + 1) == '/')) pos += 1
+          nextToken(pos + 2)
+        case _ => true
+      }
+    }
+
+    nextToken(source.code.offset + afterName)
+  }
+
+  private def parse(
+    from: OPLocation,
+    end: OPLocation
+  ): Map[Position, OutlineParserFieldInitializer] = {
+    val base = source.code.offset
     val declaration =
-      source.code.source.slice(from.startByteOffset, fd.bodyLocation.get.endByteOffset)
-    if (!declaration.contains('='.toByte)) return Map.empty
-
+      source.code.source.slice(base + from.startByteOffset, base + end.endByteOffset)
     val classBody = '{'.toByte +: declaration :+ '}'.toByte
     val fieldSource = Source(
       source.path,
@@ -766,7 +818,6 @@ private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boo
 
     // Recovery from an earlier error can use up the added '}', the end of input that is then reported
     // is not in the file
-    val end = fd.bodyLocation.get
     val (atAddedEnd, inDeclaration) = result.issues.partition(issue => {
       val location = issue.diagnostic.location
       location.startLine == end.endLine && location.startPosition > end.endLineOffset
@@ -782,10 +833,42 @@ private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boo
         id          <- Option(declarator.id())
         expression  <- Option(declarator.expression())
         if result.issues.isEmpty || !CodeParser.isRecovered(expression)
-      } yield (id.start.getLine, id.start.getCharPositionInLine) -> Expression.construct(
-        expression
+      } yield (id.start.getLine, id.start.getCharPositionInLine) -> OutlineParserFieldInitializer(
+        Expression.construct(expression),
+        fieldSource.getLocation(declarator).location
       )).toMap
     }
+  }
+}
+
+/** The outline parser records annotation values without validating string escapes or line breaks. */
+private[opcst] object OutlineParserAnnotationStrings {
+
+  def check(source: Source, annotations: Array[OPAnnotation]): Unit = {
+    annotations.foreach(_.parameterList.foreach(_.foreach(parameter => {
+      val value = parameter.value
+      if (value.startsWith("'") && value.exists(c => c == '\\' || c == '\r' || c == '\n')) {
+        parameter.valueLocation.foreach(location => {
+          val code = SourceData(
+            source.code.source,
+            source.code.offset + location.startByteOffset,
+            location.endByteOffset - location.startByteOffset,
+            None,
+            source.code.isASCII
+          )
+          val literal = Source(
+            source.path,
+            code,
+            0,
+            0,
+            None,
+            Some(location.startLine),
+            Some(location.startLineOffset)
+          )
+          new CodeParser(literal).parse(_.literal()).issues.foreach(OrgInfo.log)
+        })
+      }
+    })))
   }
 }
 
@@ -800,6 +883,7 @@ private[opcst] object OutlineParserFormalParameter {
 
     val (typeName, occurrences) =
       TypeReference.constructWithOccurrences(src.typeRef, source.path)
+    OutlineParserAnnotationStrings.check(source, src.annotations)
     val fp = FormalParameter(
       parameterModifiers(path, src.location, src.annotations, src.modifiers),
       RelativeTypeName(typeContext, typeName, occurrences),
