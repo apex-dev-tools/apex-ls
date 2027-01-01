@@ -224,17 +224,34 @@ class TestClassesTest extends AnyFunSuite with TestHelper {
     }
   }
 
-  test("Reference traversal expands a declaration once per mode and retries rejected paths") {
+  private def layeredReferences(directory: String, modifier: String): Map[String, String] = {
+    (1 to 3).flatMap { layer =>
+      val references =
+        if (layer == 1) "Service service;"
+        else s"Left${layer - 1} left; Right${layer - 1} right;"
+      Seq("Left", "Right").map { side =>
+        val name = s"$side$layer"
+        s"$directory/$name.cls" -> s"$modifier class $name { $references }"
+      }
+    }.toMap
+  }
+
+  test(
+    "Reference traversal expands layered ordinary classes once per mode and retries rejected paths"
+  ) {
     FileSystemHelper.run(
       Map(
-        "Service.cls"      -> "public class Service {}",
-        "LeftBranch.cls"   -> "public class LeftBranch { Service service; }",
-        "RightBranch.cls"  -> "public class RightBranch { Service service; }",
-        "JoinBranches.cls" -> "public class JoinBranches { LeftBranch left; RightBranch right; }",
-        "Downstream.cls"   -> "public class Downstream { JoinBranches joined; }"
-      )
+        "pkg/Service.cls"     -> "public class Service {}",
+        "pkg/ServiceImpl.cls" -> "public class ServiceImpl { Service service; }",
+        "pkg/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { ServiceImpl impl; }"
+      ) ++ layeredReferences("pkg", "public")
     ) { root =>
-      val org = createHappyOrg(root)
+      val org     = createHappyOrg(root)
+      val results = org.getImpactedTestClasses(Array(root.join("pkg/Service.cls").toString))
+      assert(results.map(_.name).toSeq == Seq("ServiceTest"))
+      assert(results.head.explanation.toSeq == Seq("ServiceTest", "ServiceImpl", "Service"))
+
       val service = org.unmanaged.orderedModules.head
         .findModuleType(TypeName(Name("Service")))
         .collect { case declaration: ApexDeclaration => declaration }
@@ -248,14 +265,96 @@ class TestClassesTest extends AnyFunSuite with TestHelper {
           val key   = (primary, name)
           val count = visits.getOrElse(key, 0) + 1
           visits.update(key, count)
-          primary || name != "JoinBranches" || count > 1
+          primary || name != "Left2" || count > 1
         }
       )
 
-      assert(visits((true, "JoinBranches")) == 1)
-      assert(visits((false, "JoinBranches")) == 2)
-      assert(visits((true, "Downstream")) == 1)
-      assert(visits((false, "Downstream")) == 1)
+      assert(visits((true, "Left3")) == 1)
+      assert(visits((false, "Left2")) == 2)
+      assert(visits((false, "Left3")) == 1)
+    }
+  }
+
+  test("Reference traversal visits each test in layered unpackaged dependencies once") {
+    FileSystemHelper.run(
+      Map(
+        "sfdx-project.json" ->
+          """{"packageDirectories":[{"path":"pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["autotests"]}}}""",
+        "pkg/Service.cls" -> "public class Service {}",
+        "pkg/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { Service service; }"
+      ) ++ layeredReferences("autotests", "@isTest public")
+    ) { root =>
+      val org = createHappyOrg(root)
+      val service = org.unmanaged.modules.head
+        .findModuleType(TypeName(Name("Service")))
+        .collect { case declaration: ApexDeclaration => declaration }
+        .get
+      val unpackagedVisits = mutable.Map.empty[String, Int]
+      val results = ReferencingCollector.testReferences(
+        Set(NodeInfo(service, primary = true)),
+        cls => {
+          if (cls.module.isUnpackaged) {
+            val name = cls.typeName.toString
+            unpackagedVisits.update(name, unpackagedVisits.getOrElse(name, 0) + 1)
+            false
+          } else {
+            true
+          }
+        }
+      )
+
+      assert(
+        unpackagedVisits.toMap == Map(
+          "Left1"  -> 1,
+          "Right1" -> 1,
+          "Left2"  -> 1,
+          "Right2" -> 1,
+          "Left3"  -> 1,
+          "Right3" -> 1
+        )
+      )
+      assert(results.map(_.explain.map(_.typeName.toString)) == Set(List("ServiceTest", "Service")))
+      assert(
+        org.getTestClassNames(Array(root.join("pkg/Service.cls").toString)).toSeq == Seq(
+          "ServiceTest"
+        )
+      )
+    }
+  }
+
+  test("Impacted tests include a subclass of a type reached first through a superclass") {
+    FileSystemHelper.run(
+      Map(
+        "Base.cls"    -> "public virtual class Base {}",
+        "Changed.cls" -> "public class Changed extends Base {}",
+        "Hop.cls"     -> "public class Hop { Changed changed; }",
+        "Mid.cls"     -> "public virtual class Mid { Base base; Hop hop; }",
+        "Sub.cls"     -> "public class Sub extends Mid {}",
+        "SubTest.cls" -> "@isTest private class SubTest { Sub sub; }"
+      )
+    ) { root =>
+      val org     = createHappyOrg(root)
+      val results = org.getImpactedTestClasses(Array(root.join("Changed.cls").toString))
+      assert(results.map(_.name).toSeq == Seq("SubTest"))
+      assert(results.head.explanation.toSeq == Seq("SubTest", "Sub", "Mid", "Hop", "Changed"))
+    }
+  }
+
+  test("Impacted tests include users of a test first reached by extending a superclass") {
+    FileSystemHelper.run(
+      Map(
+        "Base.cls"       -> "public virtual class Base {}",
+        "Changed.cls"    -> "public class Changed extends Base {}",
+        "Hop.cls"        -> "public class Hop { Changed changed; }",
+        "SharedTest.cls" -> "@isTest public class SharedTest extends Base { Hop hop; }",
+        "OtherTest.cls"  -> "@isTest private class OtherTest { SharedTest shared; }"
+      )
+    ) { root =>
+      val org     = createHappyOrg(root)
+      val results = org.getImpactedTestClasses(Array(root.join("Changed.cls").toString))
+      assert(results.map(_.name).toSeq == Seq("OtherTest", "SharedTest"))
+      assert(results.head.explanation.toSeq == Seq("OtherTest", "SharedTest", "Hop", "Changed"))
     }
   }
 
