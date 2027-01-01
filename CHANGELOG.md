@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are recognized as used on project load (#648).
 - Unused warnings update when an Apex class or trigger is deleted or edited to remove its
   last reference to another class (#649).
+- Hover, definition and completion preserve saved diagnostics and dependency links when using
+  editor buffers (#652).
 
 - Impacted-test discovery skips tests from `unpackagedMetadata` unless their Apex class file is
   explicitly supplied or is also covered by a package directory. These tests are still analysed

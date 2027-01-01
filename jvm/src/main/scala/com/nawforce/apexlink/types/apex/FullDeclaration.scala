@@ -68,6 +68,8 @@ abstract class FullDeclaration(
     with ApexClassDeclaration
     with ApexFullDeclaration {
 
+  private[apexlink] val isEditorDeclaration: Boolean = OrgInfo.isEditorValidation
+
   lazy val sourceHash: Int = source.code.hash
   private lazy val contentHash = ParsedCache.classMetaHash(
     source.path.parent.join(s"${typeName.name.toString}.cls-meta.xml"),
@@ -383,8 +385,10 @@ abstract class FullDeclaration(
           val resultMap   = mutable.Map[Location, ValidationResult]()
           val context =
             new BodyDeclarationVerifyContext(typeContext, typeAndBody._2, Some(resultMap))
-          context.disableIssueReporting() {
-            typeAndBody._2.validate(context)
+          OrgInfo.withEditorValidation {
+            context.disableIssueReporting() {
+              typeAndBody._2.validate(context)
+            }
           }
           resultMap.toMap
         })

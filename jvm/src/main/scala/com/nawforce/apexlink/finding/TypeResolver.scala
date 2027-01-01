@@ -119,6 +119,8 @@ object TypeResolver {
             )
             module.upsertMetadata(td)
             Right(td)
+          case Right(base: RecordSetDeclaration) if base.moduleDeclaration.contains(module) =>
+            Right(base)
           case Right(base) if base.typeName.isRecordSet =>
             val td = new RecordSetDeclaration(module, base)
             module.upsertMetadata(td)

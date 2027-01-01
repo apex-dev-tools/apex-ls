@@ -646,22 +646,21 @@ object OPM {
         case Some(doc: ApexClassDocument) =>
           getPackageModule(path)
             .map(module => {
-              val existingIssues = org.issueManager.pop(path)
               val parser = CodeParser(doc.path, SourceData(source.getBytes(StandardCharsets.UTF_8)))
               val result = parser.parseClassReturningParser()
               try {
-                (
-                  Some(result.value),
-                  CompilationUnit
-                    .construct(parser, module, doc.name, result.value._2)
-                    .map(_.typeDeclaration)
-                )
+                OrgInfo.withEditorValidation {
+                  (
+                    Some(result.value),
+                    CompilationUnit
+                      .construct(parser, module, doc.name, result.value._2)
+                      .map(_.typeDeclaration)
+                  )
+                }
               } catch {
                 case ex: Throwable =>
                   LoggerOps.info(s"CST construction failed for ${doc.path}", ex)
                   (None, None)
-              } finally {
-                org.issueManager.push(path, existingIssues)
               }
             })
             .getOrElse((None, None))
@@ -677,17 +676,19 @@ object OPM {
         case Some(doc: ApexTriggerDocument) =>
           getPackageModule(path)
             .map(module => {
-              val existingIssues = org.issueManager.pop(path)
               val parser = CodeParser(doc.path, SourceData(source.getBytes(StandardCharsets.UTF_8)))
               val result = parser.parseTriggerReturningParser()
               try {
-                (Some(result.value), TriggerDeclaration.construct(parser, module, result.value._2))
+                OrgInfo.withEditorValidation {
+                  (
+                    Some(result.value),
+                    TriggerDeclaration.construct(parser, module, result.value._2)
+                  )
+                }
               } catch {
                 case ex: Throwable =>
                   LoggerOps.info(s"CST construction failed for ${doc.path}", ex)
                   (None, None)
-              } finally {
-                org.issueManager.push(path, existingIssues)
               }
             })
             .getOrElse((None, None))

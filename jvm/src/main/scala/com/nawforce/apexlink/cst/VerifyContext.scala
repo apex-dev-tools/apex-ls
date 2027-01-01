@@ -255,7 +255,7 @@ final class TypeVerifyContext(
   private val reportedTypeVisibilityIssues = mutable.Set[(PathLocation, TypeId)]()
 
   private val plugin =
-    if (enablePlugins)
+    if (enablePlugins && !OrgInfo.isEditorValidation)
       Some(typeDeclaration.module.pkg.org.pluginsManager.createPlugin(typeDeclaration))
     else None
 

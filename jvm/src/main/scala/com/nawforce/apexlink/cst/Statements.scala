@@ -156,7 +156,8 @@ private final case class OuterBlock(
   }
 
   override def statements(context: Option[ScopeVerifyContext] = None): Seq[Statement] = {
-    var statements = Option(statementsRef).map(_.get).orNull
+    val reportingContext = context.filterNot(_.suppressIssues)
+    var statements       = Option(statementsRef).map(_.get).orNull
 
     // If the statement WeakRef has gone stale we need to re-build them
     if (statements == null) {
@@ -165,9 +166,12 @@ private final case class OuterBlock(
       if (statementContext == null) {
         val parser = new CodeParser(source)
         val result = parser.parseBlock()
-        context match {
-          case Some(c) => result.issues.foreach(c.log)
-          case None    => unreportedParseErrors = result.issues
+        reportingContext match {
+          case Some(c) =>
+            result.issues.foreach(c.log)
+            unreportedParseErrors = ArraySeq.empty
+          case None =>
+            unreportedParseErrors = result.issues
         }
         statementContext = result.value
         // Only cache the BlockContext if parsing succeeded without errors,
@@ -191,7 +195,7 @@ private final case class OuterBlock(
       }
     }
     if (unreportedParseErrors.nonEmpty) {
-      context.foreach(c => {
+      reportingContext.foreach(c => {
         unreportedParseErrors.foreach(c.log)
         unreportedParseErrors = ArraySeq.empty
       })

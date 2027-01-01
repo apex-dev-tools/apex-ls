@@ -35,9 +35,16 @@ object OrgInfo {
   /** Access the in-scope Org */
   private[nawforce] val current: DynamicVariable[OrgImpl] = new DynamicVariable[OrgImpl](null)
 
+  private val editorValidation = new DynamicVariable(false)
+
+  private[apexlink] def isEditorValidation: Boolean = editorValidation.value
+
+  private[apexlink] def withEditorValidation[T](op: => T): T =
+    editorValidation.withValue(true)(op)
+
   /** Log an issue against the in-scope org */
   private[nawforce] def log(issue: Issue): Unit = {
-    if (issue.path != null && current.value != null)
+    if (issue.path != null && current.value != null && !isEditorValidation)
       current.value.issueManager.add(issue)
   }
 
