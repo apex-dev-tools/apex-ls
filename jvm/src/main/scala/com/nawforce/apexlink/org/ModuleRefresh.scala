@@ -18,7 +18,12 @@ import com.nawforce.apexlink.finding.TypeResolver.TypeCache
 import com.nawforce.apexlink.names.TypeNames
 import com.nawforce.apexlink.names.TypeNames.TypeNameUtils
 import com.nawforce.apexlink.opcst.OutlineParserFullDeclaration
-import com.nawforce.apexlink.types.apex.{FullDeclaration, SummaryDeclaration, TriggerDeclaration}
+import com.nawforce.apexlink.types.apex.{
+  ApexClassDeclaration,
+  FullDeclaration,
+  SummaryDeclaration,
+  TriggerDeclaration
+}
 import com.nawforce.apexlink.types.core.{DependencyHolder, DependentType, TypeId}
 import com.nawforce.apexlink.types.other.{
   Component,
@@ -134,6 +139,12 @@ trait ModuleRefresh {
       return Seq()
     }
 
+    doc match {
+      case _: ApexClassDocument | _: ApexTriggerDocument =>
+        getDependentType(doc.typeName(namespace)).foreach(detachApexHolders)
+      case _ => ()
+    }
+
     // Create type & forward holders to limit need for invalidation chaining
     replacement match {
       case Some((survivor: ApexClassDocument, source)) => restoreClass(doc, survivor, source)
@@ -201,7 +212,50 @@ trait ModuleRefresh {
     holders.toSet
   }
 
-  private def visualforceControllers(td: DependentType): Set[TypeId] = {
+  private def detachApexHolders(td: DependentType): Unit = {
+    val affectedTypes = mutable.Set[TypeId]()
+
+    def detach(holder: DependencyHolder): Unit = {
+      holder.dependencies().foreach { dependent =>
+        dependent.removeDependencyHolder(holder)
+        dependent match {
+          case apex: ApexClassDeclaration => affectedTypes.add(apex.outerTypeId)
+          case member: DependencyHolder =>
+            member.thisTypeIdOpt.foreach(id =>
+              id.module.moduleType(id.typeName).collect { case apex: ApexClassDeclaration =>
+                affectedTypes.add(apex.outerTypeId)
+              }
+            )
+          case _ => ()
+        }
+      }
+    }
+
+    def detachClass(apex: ApexClassDeclaration): Unit = {
+      detach(apex)
+      apex.blocks.foreach(detach)
+      apex.localFields.foreach(detach)
+      apex.localConstructors.foreach(detach)
+      apex.localMethods.foreach(detach)
+      apex.nestedTypes.foreach(detachClass)
+    }
+
+    td match {
+      case apex: ApexClassDeclaration  => detachClass(apex)
+      case trigger: TriggerDeclaration => detach(trigger)
+      case _                           => ()
+    }
+
+    affectedTypes -= td.typeId
+    affectedTypes.foreach { id =>
+      id.module.moduleType(id.typeName).collect { case apex: ApexClassDeclaration =>
+        apex.removeTypeDependencyHolder(td.typeId)
+      }
+      pkg.org.pluginsManager.scheduleTypeAnalysis(id)
+    }
+  }
+
+  private[org] def visualforceControllers(td: DependentType): Set[TypeId] = {
     td match {
       case pages: PageDeclaration => pages.localControllerDependencies
       case _: ComponentDeclaration =>
@@ -227,11 +281,12 @@ trait ModuleRefresh {
     val current = visualforceControllers(td)
     val removed = previous diff current
     (removed ++ (current diff previous)).foreach { id =>
-      id.module.moduleType(id.typeName).collect { case controller: DependentType =>
-        if (removed.contains(id))
+      if (removed.contains(id)) {
+        id.module.moduleType(id.typeName).collect { case controller: DependentType =>
           controller.removeTypeDependencyHolder(td.typeId)
-        pkg.org.pluginsManager.createPlugin(controller)
+        }
       }
+      pkg.org.pluginsManager.scheduleTypeAnalysis(id)
     }
   }
 

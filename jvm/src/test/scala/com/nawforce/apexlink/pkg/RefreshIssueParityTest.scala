@@ -453,6 +453,89 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  private val twoPackageDirectories =
+    "sfdx-project.json" ->
+      """{"packageDirectories": [{"path": "base"}, {"path": "app", "default": true}]}"""
+
+  Seq("page", "component").foreach { kind =>
+    test(s"Visualforce $kind dependencies in another package directory are used on load") {
+      val source         = s"<apex:$kind controller='Bar'/>"
+      val sharedSource   = s"<apex:$kind controller='Shared'/>"
+      val crossDirectory = s"app/A.$kind"
+      val inBoth         = s"app/B.$kind"
+      session(
+        twoPackageDirectories,
+        "base/Bar.cls"    -> bar,
+        "base/Shared.cls" -> bar.replace("Bar", "Shared"),
+        "base/Unused.cls" -> bar.replace("Bar", "Unused"),
+        s"base/B.$kind"   -> sharedSource,
+        crossDirectory    -> source,
+        inBoth            -> sharedSource
+      ) { s =>
+        assert(s.messages("base/Bar.cls").isEmpty)
+        assert(s.messages("base/Shared.cls").isEmpty)
+        assert(s.messages("base/Unused.cls").exists(_.contains("Unused class 'Unused'")))
+
+        s.delete(s"base/B.$kind")
+        assert(s.messages("base/Shared.cls").isEmpty)
+        s.delete(inBoth)
+        assert(s.messages("base/Shared.cls").exists(_.contains("Unused class 'Shared'")))
+        s.delete(crossDirectory)
+        assert(s.messages("base/Bar.cls").exists(_.contains("Unused class 'Bar'")))
+        s.write(crossDirectory, source)
+        assert(s.messages("base/Bar.cls").isEmpty)
+      }
+    }
+  }
+
+  test("A page extension in another package directory is used on load from cache") {
+    val source = "<apex:page standardController='Account' extensions='Bar'/>"
+    cachedSession(twoPackageDirectories, "base/Bar.cls" -> bar, "app/A.page" -> source) { s =>
+      assert(s.messages("base/Bar.cls").isEmpty)
+      s.delete("app/A.page")
+      assert(s.messages("base/Bar.cls").exists(_.contains("Unused class 'Bar'")))
+      s.write("app/A.page", source)
+      assert(s.messages("base/Bar.cls").isEmpty)
+    }
+  }
+
+  Seq("Foo.cls" -> foo(";"), "Foo.trigger" -> trigger(";")).foreach { case (path, source) =>
+    test(s"Class becomes unused when its last reference in $path is deleted") {
+      session(path -> source, "Bar.cls" -> bar) { s =>
+        assert(s.messages("Bar.cls").isEmpty)
+        s.delete(path)
+        assert(s.messages("Bar.cls").exists(_.contains("Unused class 'Bar'")))
+      }
+    }
+  }
+
+  test("Deleting Apex files in one batch updates cross-directory usage of their dependencies") {
+    cachedSession(
+      twoPackageDirectories,
+      "base/Bar.cls"     -> bar,
+      "base/Shared.cls"  -> bar.replace("Bar", "Shared"),
+      "app/Foo.cls"      -> foo("; Shared.help();"),
+      "app/Foo.trigger"  -> trigger("; Shared.help();"),
+      "app/Keep.trigger" -> trigger(";").replace("Foo", "Keep").replace("Bar", "Shared")
+    ) { s =>
+      assert(s.messages("base/Bar.cls").isEmpty)
+      assert(s.messages("base/Shared.cls").isEmpty)
+      s.delete("app/Foo.cls", "app/Foo.trigger")
+      assert(s.messages("base/Bar.cls").exists(_.contains("Unused class 'Bar'")))
+      assert(s.messages("base/Shared.cls").isEmpty)
+    }
+  }
+
+  test("Class becomes unused when an edit removes its last reference") {
+    session("Foo.cls" -> foo(";"), "Bar.cls" -> bar) { s =>
+      assert(s.messages("Bar.cls").isEmpty)
+      s.write("Foo.cls", foo(";").replace("Bar.help();", ""))
+      assert(s.messages("Bar.cls").exists(_.contains("Unused class 'Bar'")))
+      s.write("Foo.cls", foo(";"))
+      assert(s.messages("Bar.cls").isEmpty)
+    }
+  }
+
   test("Controller becomes unused when a page exposed by another module is deleted") {
     session(
       "sfdx-project.json" ->

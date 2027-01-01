@@ -73,6 +73,13 @@ class StreamDeployer(
       consumeTriggers(bufferedIterator)
       components.safeValidate()
       pages.safeValidate()
+
+      // Earlier modules have already run unused analysis without these Visualforce references.
+      if (module.pkg.org.unusedEnabled) {
+        (module.visualforceControllers(components) ++ module.visualforceControllers(pages))
+          .filterNot(_.module == module)
+          .foreach(module.pkg.org.pluginsManager.scheduleTypeAnalysis)
+      }
     }
 
     // Run plugins over loaded types DependentTypes
