@@ -11,7 +11,12 @@ import org.scalatest.funsuite.AnyFunSuite
 
 class OutlineDeclarationParityTest extends AnyFunSuite with TestHelper {
 
-  private def check(source: String, expected: Seq[String], syntaxOnly: Boolean = false): Unit = {
+  private def check(source: String, expected: Seq[String], syntaxOnly: Boolean = false): Unit =
+    checkParity(source, syntaxOnly)(loaded => assert(loaded == expected.sorted))
+
+  private def checkParity(source: String, syntaxOnly: Boolean)(
+    checkLoaded: Seq[String] => Unit
+  ): Unit = {
     withClue(s"$source\n") {
       withManualFlush {
         FileSystemHelper.run(Map("Dummy.cls" -> source)) { root: PathLike =>
@@ -24,10 +29,11 @@ class OutlineDeclarationParityTest extends AnyFunSuite with TestHelper {
               .map(_.asString())
               .sorted
 
-          assert(messages == expected.sorted)
+          val loaded = messages
+          checkLoaded(loaded)
           org.unmanaged.refresh(path, highPriority = false)
           assert(org.flush())
-          assert(messages == expected.sorted)
+          assert(messages == loaded)
         }
       }
     }
@@ -54,6 +60,23 @@ class OutlineDeclarationParityTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("An annotation string with a bare CR after its opening triple quote is reported") {
+    check(
+      "@RestResource(urlMapping='''\r/example''') global class Dummy {}",
+      Seq(
+        "Syntax: line 1 at 27: Malformed multi-line string literal, the opening ''' must be followed by LF or CRLF, not a bare CR"
+      ),
+      syntaxOnly = true
+    )
+    Seq("\n", "\r\n").foreach { lineBreak =>
+      check(
+        s"@RestResource(urlMapping='''$lineBreak/example''') global class Dummy {}",
+        Seq.empty,
+        syntaxOnly = true
+      )
+    }
+  }
+
   test("Unexpected tokens after an uninitialized field name are reported") {
     check(
       "public class Dummy {\n Integer a 1;\n Integer last;\n}",
@@ -69,6 +92,16 @@ class OutlineDeclarationParityTest extends AnyFunSuite with TestHelper {
       "public class Dummy {\n Integer a, b /* comment */ 1;\n}",
       Seq("Syntax: line 2 at 28: extraneous input '1' expecting ';'")
     )
+  }
+
+  test("A punctuation token recovered as a field name still triggers a field reparse") {
+    checkParity("public class Dummy {\n Integer a, =;\n Integer last;\n}", syntaxOnly = true) {
+      loaded =>
+        assert(loaded.size == 2)
+        assert(loaded.head.startsWith("Syntax: line 2 at 12: missing {"))
+        assert(loaded.head.endsWith("at '='"))
+        assert(loaded.last.startsWith("Syntax: line 2 at 13: mismatched input ';'"))
+    }
   }
 
   test("Assignment errors span each initializer through its last token") {

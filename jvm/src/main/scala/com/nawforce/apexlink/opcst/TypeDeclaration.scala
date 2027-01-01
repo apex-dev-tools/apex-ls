@@ -3,6 +3,7 @@
  */
 package com.nawforce.apexlink.opcst
 
+import io.github.apexdevtools.oparser.Tokens
 import io.github.apexdevtools.types.base.{
   Annotation => OPAnnotation,
   UnresolvedTypeRef,
@@ -744,8 +745,8 @@ private[opcst] final case class OutlineParserFieldInitializer(
   location: Location
 )
 
-/** Reparse a field declaration only if it has an initializer or an unexpected token after a name.
-  * The outline parser returns one field per name, so all names in a declaration share a parse.
+/** Reparse field declarations with initializers or a suspicious name or separator. The outline
+  * parser returns one field per name, so all names in a declaration share a parse.
   */
 private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boolean) {
   private type Position = (Int, Int)
@@ -764,14 +765,17 @@ private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boo
     }
     val id  = fd.id.location
     val end = fd.bodyLocation.get
-    if (!parsed && needsParse(id.endByteOffset, end.endByteOffset)) {
+    if (!parsed && needsParse(fd.id, end.endByteOffset)) {
       initializers = parse(from, end)
       parsed = true
     }
     initializers.get((id.startLine, id.startLineOffset))
   }
 
-  private def needsParse(afterName: Int, end: Int): Boolean = {
+  private def needsParse(id: OPId, end: Int): Boolean = {
+    // During recovery the outline parser can supply a non-identifier token as a field name.
+    if (!id.name.headOption.exists(c => Tokens.isIdChar(c) && !c.isDigit)) return true
+
     val bytes = source.code.source
     val limit = source.code.offset + end
 
@@ -794,7 +798,7 @@ private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boo
       }
     }
 
-    nextToken(source.code.offset + afterName)
+    nextToken(source.code.offset + id.location.endByteOffset)
   }
 
   private def parse(
@@ -845,10 +849,13 @@ private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boo
 private[opcst] object OutlineParserAnnotationStrings {
 
   def check(source: Source, annotations: Array[OPAnnotation]): Unit = {
-    annotations.foreach(_.parameterList.foreach(_.foreach(parameter => {
-      val value = parameter.value
-      if (value.startsWith("'") && value.exists(c => c == '\\' || c == '\r' || c == '\n')) {
-        parameter.valueLocation.foreach(location => {
+    annotations.foreach { annotation =>
+      val needsParse = annotation.parameterList.exists(_.exists(parameter => {
+        val value = parameter.value
+        value.startsWith("'") && value.exists(c => c == '\\' || c == '\r' || c == '\n')
+      }))
+      if (needsParse) {
+        annotation.location.foreach { location =>
           val code = SourceData(
             source.code.source,
             source.code.offset + location.startByteOffset,
@@ -856,7 +863,7 @@ private[opcst] object OutlineParserAnnotationStrings {
             None,
             source.code.isASCII
           )
-          val literal = Source(
+          val annotationSource = Source(
             source.path,
             code,
             0,
@@ -865,10 +872,10 @@ private[opcst] object OutlineParserAnnotationStrings {
             Some(location.startLine),
             Some(location.startLineOffset)
           )
-          new CodeParser(literal).parse(_.literal()).issues.foreach(OrgInfo.log)
-        })
+          new CodeParser(annotationSource).parse(_.annotation()).issues.foreach(OrgInfo.log)
+        }
       }
-    })))
+    }
   }
 }
 
