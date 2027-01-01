@@ -160,9 +160,17 @@ private[opcst] object OutlineParserClassDeclaration {
       )
     )
 
+    val fieldInitializers = new OutlineParserFieldInitializers(source, outerTypeName.isEmpty)
     val fields = ctd.fields.flatMap(f =>
       OutlineParserClassBodyDeclaration
-        .constructFieldDeclaration(path, f, source, outerTypeName.isEmpty, thisType)
+        .constructFieldDeclaration(
+          path,
+          f,
+          source,
+          fieldInitializers,
+          outerTypeName.isEmpty,
+          thisType
+        )
     )
 
     val initializers = ctd.initializers.flatMap(i =>
@@ -563,6 +571,7 @@ private[opcst] object OutlineParserClassBodyDeclaration {
     path: PathLike,
     fd: OPFieldDeclaration,
     source: Source,
+    initializers: OutlineParserFieldInitializers,
     isOuter: Boolean,
     thisType: ThisType
   ): Option[ClassBodyDeclaration] = {
@@ -575,11 +584,11 @@ private[opcst] object OutlineParserClassBodyDeclaration {
         source.path
       )
     val vd = constructVariableDeclarator(
-      fd,
+      fd.id,
       source,
       fieldTypeName,
       modifierResults.modifiers.contains(FINAL_MODIFIER),
-      isOuter
+      initializers.of(fd)
     )
 
     val declaration = ApexFieldDeclaration(
@@ -612,60 +621,13 @@ private[opcst] object OutlineParserClassBodyDeclaration {
     id: OPId,
     source: Source,
     typeName: TypeName,
-    isReadOnly: Boolean
+    isReadOnly: Boolean,
+    init: Option[Expression] = None
   ): VariableDeclarator = {
     val vd =
-      VariableDeclarator(typeName, isReadOnly, OutlineParserId.construct(id, source.path), None)
+      VariableDeclarator(typeName, isReadOnly, OutlineParserId.construct(id, source.path), init)
     stampLocation(vd, id.location, source.path)
     vd
-  }
-
-  private def constructVariableDeclarator(
-    fd: OPFieldDeclaration,
-    source: Source,
-    typeName: TypeName,
-    isReadOnly: Boolean,
-    isOuter: Boolean
-  ): VariableDeclarator = {
-
-    def parseInitializer(): Option[Expression] = {
-
-      // parseExpression does not seem to be greedy. Try and force it...
-      // ... by appending a '}'
-
-      val length  = fd.blockLocation.get.endByteOffset - fd.blockLocation.get.startByteOffset + 2
-      val tmpData = new Array[Byte](length)
-      Array.copy(source.code.source, fd.blockLocation.get.startByteOffset, tmpData, 0, length - 1)
-      tmpData(length - 1) = '}'
-
-      val newSrcData = SourceData(tmpData, 0, length, None, source.code.isASCII)
-      val fieldSource: Source = Source(
-        source.path,
-        newSrcData,
-        0,
-        0,
-        if (isOuter) Some(source) else None,
-        Some(fd.blockLocation.get.startLine),
-        Some(fd.blockLocation.get.startLineOffset + 1)
-      )
-
-      val parser = new CodeParser(fieldSource)
-      val result = parser.parseExpression()
-      result.issues.foreach(OrgInfo.log)
-      if (result.issues.nonEmpty) return None
-      var expr: Option[Expression] = None
-      CST.sourceContext.withValue(Some(fieldSource)) {
-        expr = Some(Expression.construct(result.value))
-      }
-      expr
-    }
-
-    val init: Option[Expression] = if (fd.blockLocation.isDefined) parseInitializer() else None
-
-    val declaration =
-      VariableDeclarator(typeName, isReadOnly, OutlineParserId.construct(fd.id, source.path), init)
-    stampLocation(declaration, fd.id.location, source.path)
-    declaration
   }
 
   def constructInitializerBlock(
@@ -759,6 +721,71 @@ private[opcst] object OutlineParserClassBodyDeclaration {
 
     stampLocation(declaration, location, source.path)
     Some(declaration)
+  }
+}
+
+/** Parses field initializers with the same rule as is used to parse a whole class, so that they give
+  * the same errors. The outline parser returns a field for each name in a declaration, these share a
+  * single parse.
+  */
+private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boolean) {
+  private type Position = (Int, Int)
+
+  private var declarationStart: Int                   = -1
+  private var initializers: Map[Position, Expression] = Map.empty
+
+  def of(fd: OPFieldDeclaration): Option[Expression] = {
+    val start = typeLocation(fd).startByteOffset
+    if (start != declarationStart) {
+      declarationStart = start
+      initializers = parse(fd)
+    }
+    initializers.get((fd.id.location.startLine, fd.id.location.startLineOffset))
+  }
+
+  private def typeLocation(fd: OPFieldDeclaration): OPLocation =
+    fd.typeRef.asInstanceOf[UnresolvedTypeRef].typeNameSegments(0).id.location
+
+  private def parse(fd: OPFieldDeclaration): Map[Position, Expression] = {
+    val from = typeLocation(fd)
+    val declaration =
+      source.code.source.slice(from.startByteOffset, fd.bodyLocation.get.endByteOffset)
+    if (!declaration.contains('='.toByte)) return Map.empty
+
+    val classBody = '{'.toByte +: declaration :+ '}'.toByte
+    val fieldSource = Source(
+      source.path,
+      SourceData(classBody, 0, classBody.length, None, source.code.isASCII),
+      0,
+      0,
+      if (isOuter) Some(source) else None,
+      Some(from.startLine),
+      Some(from.startLineOffset - 1)
+    )
+    val result = new CodeParser(fieldSource).parseClassBody()
+
+    // Recovery from an earlier error can use up the added '}', the end of input that is then reported
+    // is not in the file
+    val end = fd.bodyLocation.get
+    val (atAddedEnd, inDeclaration) = result.issues.partition(issue => {
+      val location = issue.diagnostic.location
+      location.startLine == end.endLine && location.startPosition > end.endLineOffset
+    })
+    (if (inDeclaration.nonEmpty) inDeclaration else atAddedEnd).foreach(OrgInfo.log)
+
+    CST.sourceContext.withValue(Some(fieldSource)) {
+      (for {
+        member <- CodeParser.toScala(result.value.classBodyDeclaration())
+        field <- Option(member.memberDeclaration()).flatMap(m => Option(m.fieldDeclaration())).toSeq
+        declarators <- Option(field.variableDeclarators()).toSeq
+        declarator  <- CodeParser.toScala(declarators.variableDeclarator())
+        id          <- Option(declarator.id())
+        expression  <- Option(declarator.expression())
+        if result.issues.isEmpty || !CodeParser.isRecovered(expression)
+      } yield (id.start.getLine, id.start.getCharPositionInLine) -> Expression.construct(
+        expression
+      )).toMap
+    }
   }
 }
 

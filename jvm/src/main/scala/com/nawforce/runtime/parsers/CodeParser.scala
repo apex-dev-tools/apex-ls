@@ -18,6 +18,7 @@ import com.nawforce.pkgforce.path.{PathLike, PathLocation}
 import com.nawforce.runtime.parsers.CodeParser.ParserRuleContext
 import io.github.apexdevtools.apexparser.{ApexLexer, ApexParser}
 import org.antlr.v4.runtime.CommonTokenStream
+import org.antlr.v4.runtime.tree.ErrorNode
 
 import java.util
 import java.util.concurrent.atomic.AtomicInteger
@@ -64,30 +65,8 @@ class CodeParser(val source: Source) {
     parse(parser => parser.soslLiteral())
   }
 
-  def parseExpression(): IssuesAnd[ApexParser.ExpressionContext] = {
-    parse(parser => {
-      val expression = parser.expression()
-      if (parser.getNumberOfSyntaxErrors == 0) checkUnreadStrings(parser)
-      expression
-    })
-  }
-
-  // The expression rule stops at the first complete expression, so a bad string after it has not
-  // been checked. Reading each as a literal reports it as it would be anywhere else.
-  private def checkUnreadStrings(parser: ApexParser): Unit = {
-    val tokens = parser.getTokenStream
-    (tokens.index() until tokens.size()).iterator
-      .map(tokens.get)
-      .filter(token => StringTokens.all.contains(token.getType))
-      .takeWhile(_ => parser.getNumberOfSyntaxErrors == 0)
-      .foreach(token => {
-        tokens.seek(token.getTokenIndex)
-        parser.literal()
-        // The parser leaves out a line break in the body of a malformed multi-line string, as it
-        // expects to have reported the string already. Nothing has when it was not read.
-        if (parser.getNumberOfSyntaxErrors == 0 && !StringTokens.isValidInApex(token))
-          parser.notifyErrorListeners(token, "line breaks are not allowed in string literals", null)
-      })
+  def parseClassBody(): IssuesAnd[ApexParser.ClassBodyContext] = {
+    parse(parser => parser.classBody())
   }
 
   // Test use only
@@ -135,6 +114,7 @@ class CodeParser(val source: Source) {
       val parser = new ApexParser(tokenStream)
       parser.removeErrorListeners()
       parser.addErrorListener(listener)
+      parser.setErrorHandler(new ApexErrorStrategy)
 
       val result = parse(parser)
       lastTokenStream = Some(tokenStream)
@@ -177,6 +157,15 @@ object CodeParser {
     val parser = new ApexParser(new CommonTokenStream(lexer))
     lexer.clearCache()
     parser.clearCache()
+  }
+
+  /** True if the parser had to recover from an error within a rule, so its context may be missing parts */
+  def isRecovered(context: ParserRuleContext): Boolean = {
+    context.exception != null || toScala(context.children).exists {
+      case _: ErrorNode             => true
+      case child: ParserRuleContext => isRecovered(child)
+      case _                        => false
+    }
   }
 
   def toScala[T: ClassTag](collection: java.util.List[T]): ArraySeq[T] = {

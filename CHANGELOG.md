@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A string with an invalid escape is now reported once, without the unrelated errors that used to
   follow it, and is still treated as a `String`. A string that is never closed is reported as
   "Unterminated string literal" rather than as an invalid escape (#624)
+- A `'''` literal whose opening quotes are followed by a bare CR now says that LF or CRLF is required
+  there, rather than only asking for a new line (#621)
 - `.forceignore` rules, and `path` patterns in the `exclude` setting of `sfdx-project.json`, now give
   the same results as the node-ignore 5.3.2 package. Check your rules when upgrading, as some
   files may appear in or disappear from the analysis (#640):
@@ -72,6 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opened, and later ones were cached as having no such errors (#629)
 - Syntax errors in field initialisers and property blocks are no longer occasionally lost when a
   workspace has a large number of them (#629)
+- Syntax errors in field initialisers that were only reported after editing a class are now also
+  reported when it is loaded. These are anything left over after a complete initialiser, as in
+  `Integer a = 1 2;` or `String a = '''abc''';`, errors in a field that follows a `<` or `>` in the same
+  declaration, and errors in an initialiser with no space between the `=` and an operator or bracket,
+  as in `Integer a =-1 2;`. That last kind of initialiser was not checked at all on loading (#627)
+- A field with nothing after its `=`, as in `Integer x = ;`, no longer causes a second syntax error in
+  the field or method after it when a class is edited (#627)
 
 ## [6.4.0] - 2026-10-22
 
