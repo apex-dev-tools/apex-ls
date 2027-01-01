@@ -20,7 +20,7 @@ import com.nawforce.apexlink.finding.TypeResolver.TypeCache
 import com.nawforce.apexlink.names.TypeNames
 import com.nawforce.apexlink.types.apex._
 import com.nawforce.apexlink.types.core.{DependentType, TypeDeclaration, TypeId}
-import com.nawforce.apexlink.types.other.{LabelDeclaration, Page}
+import com.nawforce.apexlink.types.other.{LabelDeclaration, Page, PageDeclaration}
 import com.nawforce.apexlink.types.schema.SObjectDeclaration
 import com.nawforce.pkgforce.diagnostics.{IssueAnalysis, LoggerOps}
 import com.nawforce.pkgforce.documents._
@@ -399,8 +399,11 @@ trait PackageAPI extends Package {
 
     // Revalidate the expanded set of types, restoring issues that validation does not log. Validating a
     // summary logs nothing, its issues came from the cache, so they must be left in place.
-    val paths =
-      collectedTypes.toSeq.filterNot(_.isInstanceOf[SummaryDeclaration]).flatMap(_.paths).distinct
+    val paths = collectedTypes.toSeq.flatMap {
+      case _: SummaryDeclaration  => Seq.empty
+      case pages: PageDeclaration => pages.localPages.map(_.location.path)
+      case td                     => td.paths
+    }.distinct
     val indexes = org.packages.flatMap(_.modules).map(_.index)
     SyntaxIssues.retain(org.issues, paths) {
       paths.foreach(path => {

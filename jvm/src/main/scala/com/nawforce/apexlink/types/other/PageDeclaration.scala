@@ -95,6 +95,8 @@ final case class PageDeclaration(
 
   override lazy val isComplete: Boolean           = !module.pkg.hasGhosted
   override val fields: ArraySeq[FieldDeclaration] = pages
+  // Inherited pages are already validated by the module that owns their source.
+  private[apexlink] val localPages: ArraySeq[Page] = pages.filter(_.module == module)
 
   /** Create new pages from merging those in the provided stream */
   def merge(stream: PackageStream): PageDeclaration = {
@@ -110,7 +112,7 @@ final case class PageDeclaration(
   override protected def validate(): Unit = {
     // We may create multiple Pages for each .page file to handle namespaces
     // We only want to validate one of them to avoid duplicate diagnostics
-    val uniquePages = pages.map(page => (page.location.path, page)).toMap.values
+    val uniquePages = localPages.map(page => (page.location.path, page)).toMap.values
     uniquePages.foreach(_.validate())
     propagateOuterDependencies(new TypeCache())
   }
@@ -122,7 +124,7 @@ final case class PageDeclaration(
     typeCache: TypeCache
   ): Unit = {
     val dependents = mutable.Set[Dependent]()
-    pages.foreach(page => page.dependencies().foreach(dependents.add))
+    localPages.foreach(page => page.dependencies().foreach(dependents.add))
     DependentType.dependentsToTypeIds(module, dependents, apexOnly, outerTypesOnly, dependsOn)
     if (!apexOnly)
       module.baseModules.foreach(bp => dependsOn.add(bp.pages.typeId))

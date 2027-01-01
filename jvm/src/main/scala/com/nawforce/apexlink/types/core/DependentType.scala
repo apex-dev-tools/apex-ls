@@ -63,6 +63,10 @@ trait DependentType extends TypeDeclaration {
     typeDependencyHolders = holders
   }
 
+  def removeTypeDependencyHolder(typeId: TypeId): Unit = {
+    getTypeDependencyHolders.remove(typeId)
+  }
+
   /** Add a single type dependency holders for this type.
     */
   def addTypeDependencyHolder(typeId: TypeId): Unit = {
