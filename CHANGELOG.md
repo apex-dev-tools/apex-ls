@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is also faster on projects with many shared dependencies (#618)
 - Dependency counts for a whole project no longer list a class or trigger twice when an
   `unpackagedMetadata` directory is inside a package directory, or contains one (#618)
+- Project load now reports invalid strings in annotation values and unexpected tokens after
+  field names at the same positions as a refresh (#626, #642)
+- Field initializer assignment errors underline the full declarator on both project load and
+  refresh, including when a declaration contains several fields (#643)
 - The `\s` escape in Apex strings, line continuations in `'''` literals, the `\_` and `\%` escapes
   in SOQL `LIKE` patterns, and Apex escapes or a leading comment in the search string of
   `[FIND '...']` no longer report syntax errors (#624)
