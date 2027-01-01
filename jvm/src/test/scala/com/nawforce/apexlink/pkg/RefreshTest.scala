@@ -1215,4 +1215,34 @@ class RefreshTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("Resolved duplicate class is not reported again when a directory is also unpackaged") {
+    withManualFlush {
+      FileSystemHelper.run(
+        Map(
+          "sfdx-project.json" ->
+            """{"packageDirectories":[{"path":"pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["pkg"]}}}""",
+          "pkg/a/Foo.cls" -> "public class Foo { Bar bar; }",
+          "pkg/b/Foo.cls" -> "public class Foo { Bar bar; }",
+          "pkg/Bar.cls"   -> "public class Bar {}"
+        )
+      ) { root: PathLike =>
+        val org = createOrg(root)
+        val pkg = org.unmanaged
+        assert(Seq("a", "b").exists(dir => getMessages(root.join(s"pkg/$dir/Foo.cls")).nonEmpty))
+
+        val kept = root.join("pkg/a/Foo.cls")
+        Seq("pkg/b/Foo.cls", "pkg/b/Foo.cls-meta.xml").map(root.join(_)).foreach { removed =>
+          removed.delete()
+          pkg.refresh(removed, highPriority = false)
+        }
+        refresh(pkg, kept, "public class Foo { Bar bar; }")
+        assert(org.flush())
+        assert(getMessages(kept).isEmpty)
+
+        refresh(pkg, root.join("pkg/Bar.cls"), "public class Bar { Integer value; }")
+        assert(org.flush())
+        assert(getMessages(kept).isEmpty)
+      }
+    }
+  }
 }

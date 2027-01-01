@@ -44,7 +44,7 @@ case class Workspace(
   externalMetadataPaths: Seq[PathLike] = Seq.empty
 ) {
 
-  // Document indexes for each layer of actual metadata
+  // Document indexes for each layer of actual metadata, see ModuleLayer.indexKey
   val indexes: Map[ModuleLayer, DocumentIndex] =
     layers.foldLeft(Map[ModuleLayer, DocumentIndex]())((acc, layer) => acc ++ layer.indexes(logger))
 
@@ -59,7 +59,7 @@ case class Workspace(
   }
 
   def deployOrderedIndexes: Iterator[DocumentIndex] = {
-    layers.iterator.flatMap(layer => layer.layers).flatMap(indexes.get)
+    layers.iterator.flatMap(layer => layer.layers).flatMap(layer => indexes.get(layer.indexKey))
   }
 }
 

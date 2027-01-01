@@ -469,7 +469,7 @@ object OPM {
           })
 
         // Use paths to direct getDependencyCounts to do the work
-        getDependencyCountsInternal(paths.toArray, excludeTestClasses)
+        getDependencyCountsInternal(paths.distinct.toArray, excludeTestClasses)
       }
     }
 
@@ -566,7 +566,7 @@ object OPM {
     val modules: ArraySeq[Module] =
       layers
         .foldLeft(ArraySeq[Module]())((acc, layer) => {
-          acc :+ mdlFactory(this, acc, workspace.indexes(layer), layer.isUnpackaged)
+          acc :+ mdlFactory(this, acc, workspace.indexes(layer.indexKey), layer.isUnpackaged)
         })
 
     lazy val orderedModules: ArraySeq[Module] = modules.reverse
