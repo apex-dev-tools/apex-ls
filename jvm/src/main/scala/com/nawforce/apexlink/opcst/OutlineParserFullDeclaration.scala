@@ -66,6 +66,8 @@ object OutlineParserFullDeclaration {
     val source: Source     = Source(cls.path, srcData, 0, 0, None)
     val thisTypeNameWithNS = TypeName(cls.name).withNamespace(module.namespace)
 
+    OutlineParserAnnotationStrings.check(source, ctd.annotations)
+
     val modifierResults =
       classModifiers(
         cls.path,
@@ -104,6 +106,8 @@ object OutlineParserFullDeclaration {
     val source: Source     = Source(cls.path, srcData, 0, 0, None)
     val thisTypeNameWithNS = TypeName(cls.name).withNamespace(module.namespace)
 
+    OutlineParserAnnotationStrings.check(source, itd.annotations)
+
     val modifierResults =
       interfaceModifiers(
         cls.path,
@@ -141,6 +145,8 @@ object OutlineParserFullDeclaration {
   ): Option[EnumDeclaration] = {
     val source: Source     = Source(cls.path, srcData, 0, 0, None)
     val thisTypeNameWithNS = TypeName(cls.name).withNamespace(module.namespace)
+
+    OutlineParserAnnotationStrings.check(source, etd.annotations)
 
     val modifierResults =
       enumModifiers(
