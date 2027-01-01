@@ -104,6 +104,31 @@ class OutlineDeclarationParityTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("A comma without a following field name is reported") {
+    Seq(
+      "Integer a, ;"                    -> "Syntax: line 2 at 12: ",
+      "Integer a, b, ;"                 -> "Syntax: line 2 at 15: ",
+      "Integer a, b /* c */ , // d\n ;" -> "Syntax: line 3 at 1: ",
+      "Integer a, , b;"                 -> "Syntax: line 2 at 12: ",
+      "Integer a, 1;"                   -> "Syntax: line 2 at 12: "
+    ).foreach { case (field, position) =>
+      checkParity(s"public class Dummy {\n $field\n}", syntaxOnly = true) { loaded =>
+        assert(loaded.headOption.exists(_.startsWith(position)))
+      }
+    }
+  }
+
+  test("Uninitialized field lists accept whitespace and comments between names") {
+    Seq(
+      "Integer a, b;",
+      "Integer a /* comment */, /* comment */ b;",
+      "Integer a,\n b;",
+      "Integer a /* café */, // 日本語\r\n /* ☕ */ b;"
+    ).foreach { field =>
+      check(s"public class Dummy {\n $field\n}", Seq.empty)
+    }
+  }
+
   test("Assignment errors span each initializer through its last token") {
     val error = "Incompatible types in assignment, from 'System.Integer' to 'System.String'"
     check("public class Dummy {\n String s = 1;\n}", Seq(s"Error: line 2 at 8-13: $error"))

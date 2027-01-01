@@ -774,32 +774,35 @@ private[opcst] class OutlineParserFieldInitializers(source: Source, isOuter: Boo
 
   private def needsParse(id: OPId, end: Int): Boolean = {
     // During recovery the outline parser can supply a non-identifier token as a field name.
-    if (!id.name.headOption.exists(c => Tokens.isIdChar(c) && !c.isDigit)) return true
+    if (!id.name.headOption.exists(isIdStart)) return true
 
     val bytes = source.code.source
     val limit = source.code.offset + end
 
     @scala.annotation.tailrec
-    def nextToken(index: Int): Boolean = {
+    def nextToken(index: Int, afterComma: Boolean): Boolean = {
       if (index >= limit) return true
 
       bytes(index) match {
-        case ',' | ';'                => false
-        case ' ' | '\t' | '\r' | '\n' => nextToken(index + 1)
+        case ',' if !afterComma       => nextToken(index + 1, afterComma = true)
+        case ';'                      => afterComma
+        case ' ' | '\t' | '\r' | '\n' => nextToken(index + 1, afterComma)
         case '/' if index + 1 < limit && bytes(index + 1) == '/' =>
           var pos = index + 2
           while (pos < limit && bytes(pos) != '\r' && bytes(pos) != '\n') pos += 1
-          nextToken(pos)
+          nextToken(pos, afterComma)
         case '/' if index + 1 < limit && bytes(index + 1) == '*' =>
           var pos = index + 2
           while (pos + 1 < limit && !(bytes(pos) == '*' && bytes(pos + 1) == '/')) pos += 1
-          nextToken(pos + 2)
-        case _ => true
+          nextToken(pos + 2, afterComma)
+        case c => !afterComma || !isIdStart(c.toChar)
       }
     }
 
-    nextToken(source.code.offset + id.location.endByteOffset)
+    nextToken(source.code.offset + id.location.endByteOffset, afterComma = false)
   }
+
+  private def isIdStart(c: Char): Boolean = Tokens.isIdChar(c) && !c.isDigit
 
   private def parse(
     from: OPLocation,
