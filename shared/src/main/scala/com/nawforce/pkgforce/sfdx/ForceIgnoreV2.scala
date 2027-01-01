@@ -17,6 +17,7 @@ import com.nawforce.pkgforce.diagnostics._
 import com.nawforce.pkgforce.path.{Location, PathLike}
 import com.nawforce.runtime.platform.{Environment, Path}
 
+import java.util.regex.PatternSyntaxException
 import scala.collection.compat.immutable.ArraySeq
 import scala.util.matching.Regex
 
@@ -145,14 +146,21 @@ object ForceIgnoreV2 {
 case class IgnoreRuleV2(pattern: String, negated: Boolean, directoryOnly: Boolean) {
 
   // Convert gitignore pattern to regex - EXACT port of node-ignore makeRegex
-  private lazy val regex: Regex = {
+  private lazy val regex: Option[Regex] = {
     // NodeIgnoreExact.makeRegex returns pattern with flags included for case-insensitive matching
-    NodeIgnoreExact.makeRegex(pattern).r
+    try {
+      Some(NodeIgnoreExact.makeRegex(pattern).r)
+    } catch {
+      // node-ignore rejects these as well, such as [~-!], so there is no result to match
+      case ex: PatternSyntaxException =>
+        LoggerOps.info(s"Skipping invalid ignore rule '$pattern': ${ex.getDescription}")
+        None
+    }
   }
 
   def matches(relativePath: String): Boolean = {
     // The regex may match only part of the path, as with JavaScript RegExp.test
-    regex.findFirstIn(relativePath).isDefined
+    regex.exists(_.findFirstIn(relativePath).isDefined)
   }
 }
 

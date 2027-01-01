@@ -433,6 +433,11 @@ class ForceIgnoreV2Tests extends AnyFunSuite {
     check("foo[")()("foo", "foo[")
   }
 
+  test("Issue #640: A rule that is not a valid regex is skipped") {
+    // node-ignore throws for this rule, the other rules should still apply
+    check("[~-!]\n*.cls\n![~-!]")("a.cls")("a.txt", "~", "!")
+  }
+
   test("Issue #640: Spaces") {
     check("foo  ")("foo", "foo/a.cls")("foo ")
     check("foo\\ ")("foo ")("foo")
