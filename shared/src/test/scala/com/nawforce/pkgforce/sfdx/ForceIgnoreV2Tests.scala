@@ -19,6 +19,22 @@ import org.scalatest.funsuite.AnyFunSuite
 
 class ForceIgnoreV2Tests extends AnyFunSuite {
 
+  /** Check paths against rules, expected results are from the node-ignore 5.3.2 package. Paths ending
+    * with a slash are tested as directories.
+    */
+  private def check(rules: String)(ignored: String*)(included: String*): Unit = {
+    FileSystemHelper.runTempDir(Map[String, String](".forceignore" -> rules)) { root: PathLike =>
+      val ignore =
+        ForceIgnoreV2(root.join(".forceignore")).value.getOrElse(throw new NoSuchElementException())
+      def isIgnored(path: String): Boolean =
+        if (path.endsWith("/")) !ignore.includeDirectory(root.join(path.dropRight(1)))
+        else !ignore.includeFile(root.join(path))
+
+      ignored.foreach(path => assert(isIgnored(path), s"'$rules' should ignore '$path'"))
+      included.foreach(path => assert(!isIgnored(path), s"'$rules' should include '$path'"))
+    }
+  }
+
   test("Issue #323: classes/** should ignore files inside classes directory") {
     FileSystemHelper.runTempDir(Map[String, String](".forceignore" -> "classes/**")) {
       root: PathLike =>
@@ -140,9 +156,9 @@ class ForceIgnoreV2Tests extends AnyFunSuite {
       val ignore =
         ForceIgnoreV2(root.join(".forceignore")).value.getOrElse(throw new NoSuchElementException())
 
-      // Should NOT ignore the directory itself (per actual node-ignore behavior)
-      assert(ignore.includeDirectory(root.join("temp")))
-      assert(ignore.includeDirectory(root.join("utils/temp")))
+      // Should ignore the directory itself, node-ignore is given a trailing slash for directories
+      assert(!ignore.includeDirectory(root.join("temp")))
+      assert(!ignore.includeDirectory(root.join("utils/temp")))
 
       // Should NOT ignore files named temp
       assert(ignore.includeFile(root.join("temp")))
@@ -254,12 +270,13 @@ class ForceIgnoreV2Tests extends AnyFunSuite {
       assert(!ignore.includeFile(root.join("testc.js")))
       assert(ignore.includeFile(root.join("testd.js")))
 
-      // Negated range (using ^ instead of ! for regex negation)
-      assert(!ignore.includeFile(root.join("rangea.cls")))
-      assert(!ignore.includeFile(root.join("range1.cls")))
-      assert(ignore.includeFile(root.join("rangex.cls")))
-      assert(ignore.includeFile(root.join("rangey.cls")))
-      assert(ignore.includeFile(root.join("rangez.cls")))
+      // node-ignore 5.3.2 does not support negated ranges, ^ is one of the characters
+      assert(ignore.includeFile(root.join("rangea.cls")))
+      assert(ignore.includeFile(root.join("range1.cls")))
+      assert(!ignore.includeFile(root.join("range^.cls")))
+      assert(!ignore.includeFile(root.join("rangex.cls")))
+      assert(!ignore.includeFile(root.join("rangey.cls")))
+      assert(!ignore.includeFile(root.join("rangez.cls")))
     }
   }
 
@@ -331,5 +348,102 @@ class ForceIgnoreV2Tests extends AnyFunSuite {
       val result = ForceIgnoreV2(root.join(".forceignore"))
       assert(result.value.isEmpty)
     }
+  }
+
+  test("Issue #640: A plain name ignores the contents of a matching directory") {
+    check("node_modules")(
+      "node_modules",
+      "node_modules/",
+      "node_modules/lib/index.js",
+      "a/node_modules/index.js"
+    )("node_modules2/index.js", "my_node_modules/index.js")
+    check("foo*")("foo", "food/a.txt", "a/food/b/c.txt")("a/barfoo/a.txt")
+    check("a/b")("a/b", "a/b/c.txt")("b/a/b/c.txt", "a/bc/d.txt")
+    check("*.cls")("Foo.cls", "a/Foo.cls/b.txt")("Foo.cls-meta.xml")
+  }
+
+  test("Issue #640: **/temp/ ignores a temp directory at the root") {
+    check("**/temp/")("temp/", "temp/file.txt", "a/temp/file.txt", "a/b/temp/c/file.txt")(
+      "temp",
+      "a/temp",
+      "mytemp/file.txt"
+    )
+  }
+
+  test("Issue #640: a/temp/ only matches from the root") {
+    check("a/temp/")("a/temp/", "a/temp/file.txt", "a/temp/b/file.txt")(
+      "a/temp",
+      "b/a/temp/file.txt"
+    )
+  }
+
+  test("Issue #640: Globstars match in every position") {
+    check("**/a/**/b/**")("a/b/c", "a/x/y/b/c", "z/a/x/b/c/d")("a/b", "a/b/", "a/c")
+    check("**/**/foo")("a/foo", "a/b/foo/c")("foo")
+    check("foo**")("foo", "foobar", "a/food/b.txt")("barfoo")
+    check("**DEMO_**")("DEMO_", "a/x_DEMO_y.cls", "DEMO_dir/a.cls")("a/DEMO.cls")
+  }
+
+  test("Issue #640: A directory can be re-included with a trailing slash") {
+    check("/*\n!/force-app/")("other/a.cls", "a.cls", "other/", "force-app")(
+      "force-app/",
+      "force-app/a.cls",
+      "force-app/main/a.cls"
+    )
+  }
+
+  test("Issue #640: A file can not be re-included under an ignored directory") {
+    check("temp\n!temp/keep.cls")("temp/keep.cls", "temp/a.cls")()
+    check("temp/\n!temp/keep.cls")("temp/keep.cls", "temp/a.cls")()
+    check("temp/*\n!temp/keep.cls")("temp/a.cls", "temp/b/keep.cls")("temp/keep.cls")
+  }
+
+  test("Issue #640: The last matching rule applies") {
+    check("*.cls\n!foo.cls")("a.cls")("foo.cls", "a/foo.cls")
+    check("!foo.cls\n*.cls")("a.cls", "foo.cls")()
+  }
+
+  test("Issue #640: The root is never ignored") {
+    FileSystemHelper.runTempDir(Map[String, String](".forceignore" -> "/\n**/\n*")) {
+      root: PathLike =>
+        val ignore = ForceIgnoreV2(root.join(".forceignore")).value
+          .getOrElse(throw new NoSuchElementException())
+        assert(ignore.includeDirectory(root))
+    }
+  }
+
+  test("Issue #640: Escapes") {
+    check("a\\*b")("a*b")("axb", "ab")
+    check("\\!foo")("!foo")("foo")
+    check("\\#foo")("#foo")("foo")
+    check("foo\\")()("foo", "foo\\")
+    // A backslash is not a path separator, it is dropped before most characters
+    check("force-app\\main")("force-appmain")("force-app/main", "force-app/main/a.cls")
+    check("app\\app.app")("appapp.app")("app/app.app")
+  }
+
+  test("Issue #640: Ranges") {
+    check("[a-c].cls")("a.cls", "x/B.cls")("d.cls", "ab.cls")
+    check("x[!a]y")("x!y", "xay")("xby")
+    check("x[]y")()("xy", "x[]y")
+    check("x[z-a]y")()("xay", "xy")
+    check("[a[b].cls")("[.cls", "a.cls", "b.cls")("c.cls")
+    check("[a&&b].cls")("a.cls", "b.cls", "&.cls")("c.cls")
+    check("\\[a].cls")("[a].cls")("a.cls")
+    check("foo[")()("foo", "foo[")
+  }
+
+  test("Issue #640: Spaces") {
+    check("foo  ")("foo", "foo/a.cls")("foo ")
+    check("foo\\ ")("foo ")("foo")
+    check("foo\u00a0")("foo")()
+    check("Read Only.profile")("Read Only.profile")("Read")
+  }
+
+  test("Issue #640: CRLF, BOM and case") {
+    check("temp\r\n*.cls\r\n")("temp/a.txt", "a.cls")("a.txt")
+    check("\uFEFFtemp")("temp/a.txt")("a.txt")
+    check("TEMP/")("temp/a.txt")("temp")
+    check("\u00c9t\u00e9.cls")("\u00e9t\u00c9.CLS")("Ete.cls")
   }
 }
