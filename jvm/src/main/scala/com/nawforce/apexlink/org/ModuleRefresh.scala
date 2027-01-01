@@ -16,7 +16,7 @@ package com.nawforce.apexlink.org
 
 import com.nawforce.apexlink.names.TypeNames
 import com.nawforce.apexlink.names.TypeNames.TypeNameUtils
-import com.nawforce.apexlink.types.apex.{FullDeclaration, TriggerDeclaration}
+import com.nawforce.apexlink.types.apex.{FullDeclaration, SummaryDeclaration, TriggerDeclaration}
 import com.nawforce.apexlink.types.core.{DependentType, TypeId}
 import com.nawforce.apexlink.types.other.{
   ComponentDeclaration,
@@ -55,47 +55,84 @@ trait ModuleRefresh {
       val doc = MetadataDocument(path).getOrElse(
         throw new IllegalArgumentException(s"Metadata type is not supported for '$path'")
       )
+      SyntaxIssues.retain(pkg.org.issues, relatedApexPaths(doc)) {
+        refreshDocument(doc)
+      }
+    }
+  }
 
-      // Update internal document tracking
-      val sourceOpt = resolveSource(path)
-      if (sourceOpt.isEmpty) {
-        pkg.org.issueManager.pop(doc.path)
-        if (!index.remove(doc)) {
-          LoggerOps.debug(s"Refresh of deleted ${doc.path} was not in use, ignoring.")
-          return Seq()
+  /* Other files for the same class or trigger. Updating the index clears their issues as well, but they
+   * are not parsed again unless they were loaded from the cache, see reValidateControllingType(). */
+  private def relatedApexPaths(doc: MetadataDocument): Seq[PathLike] = {
+    doc match {
+      case _: ApexClassDocument | _: ApexClassMetaDocument | _: ApexTriggerDocument |
+          _: ApexTriggerMetaDocument =>
+        val typeName = doc.controllingTypeName(namespace)
+        val cachedPath = getDependentType(typeName).collect { case summary: SummaryDeclaration =>
+          summary.location.path
         }
-      } else if (!index.upsert(doc)) {
-        LoggerOps.debug(s"Refresh of non-index file ${doc.path}.")
+        index
+          .get(doc.controllingNature, typeName)
+          .map(_.path)
+          .filterNot(path => path == doc.path || cachedPath.contains(path))
+      case _ => Seq.empty
+    }
+  }
+
+  private def refreshDocument(doc: MetadataDocument): Seq[(TypeId, Set[TypeId])] = {
+    // Update internal document tracking
+    val sourceOpt = resolveSource(doc.path)
+    if (sourceOpt.isEmpty) {
+      pkg.org.issueManager.pop(doc.path)
+      if (!index.remove(doc)) {
+        LoggerOps.debug(s"Refresh of deleted ${doc.path} was not in use, ignoring.")
         return Seq()
       }
+    } else if (!index.upsert(doc)) {
+      LoggerOps.debug(s"Refresh of non-index file ${doc.path}.")
+      return Seq()
+    }
 
-      // Create type & forward holders to limit need for invalidation chaining
-      createTypes(doc, sourceOpt) match {
-        case None => Seq() // doc can't create a type (i.e. meta files)
-        case Some(newTypes) =>
-          val typeId = TypeId(this, doc.typeName(namespace))
-          if (newTypes.nonEmpty) {
-            newTypes.map(newType => {
-              val existingType = getDependentType(newType.typeName)
-              val holders = existingType
-                .map(_.getTypeDependencyHolders)
-                .getOrElse(DependentType.emptyTypeDependencyHolders)
-              newType.setTypeDependencyHolders(holders)
-
-              // Update and validate
-              replaceType(newType.typeName, Some(newType))
-              newType.safeValidate()
-              (typeId, holders.toSet)
-            })
-          } else {
-            val existingType = getDependentType(typeId.typeName)
+    // Create type & forward holders to limit need for invalidation chaining
+    createTypes(doc, sourceOpt) match {
+      case None => reValidateControllingType(doc) // doc can't create a type (i.e. meta files)
+      case Some(newTypes) =>
+        val typeId = TypeId(this, doc.typeName(namespace))
+        if (newTypes.nonEmpty) {
+          newTypes.map(newType => {
+            val existingType = getDependentType(newType.typeName)
             val holders = existingType
               .map(_.getTypeDependencyHolders)
               .getOrElse(DependentType.emptyTypeDependencyHolders)
-            removeTypes(doc)
-            Seq((typeId, holders.toSet))
-          }
-      }
+            newType.setTypeDependencyHolders(holders)
+
+            // Update and validate
+            replaceType(newType.typeName, Some(newType))
+            newType.safeValidate()
+            (typeId, holders.toSet)
+          })
+        } else {
+          val existingType = getDependentType(typeId.typeName)
+          val holders = existingType
+            .map(_.getTypeDependencyHolders)
+            .getOrElse(DependentType.emptyTypeDependencyHolders)
+          removeTypes(doc)
+          Seq((typeId, holders.toSet))
+        }
+    }
+  }
+
+  /* Hack: we don't need to revalidate here but MetadataValidator wipes out all diagnostics so if we don't
+   * validate we can save to cache without important diagnostics, especially the Missing ones which will
+   * break invalidation handling. */
+  private def reValidateControllingType(doc: MetadataDocument): Seq[(TypeId, Set[TypeId])] = {
+    getDependentType(doc.controllingTypeName(namespace)) match {
+      case Some(summary: SummaryDeclaration) =>
+        // Validating a summary does not log its issues, they were restored from the cache on loading
+        refreshInternal(summary.location.path)
+      case other =>
+        other.foreach(_.safeValidate())
+        Seq()
     }
   }
 
@@ -149,12 +186,7 @@ trait ModuleRefresh {
     source: Option[SourceData]
   ): Option[Seq[DependentType]] = {
     doc match {
-      case _: ApexTriggerMetaDocument | _: ApexClassMetaDocument =>
-        // Hack: we don't need to revalidate here but MetadataValidator wipes out all
-        // diagnostics so if we don't validate we can save to cache without important diagnostics,
-        // especially the Missing ones which will break invalidation handling.
-        getDependentType(doc.controllingTypeName(namespace)).foreach(_.safeValidate())
-        None
+      case _: ApexTriggerMetaDocument | _: ApexClassMetaDocument => None
       case _ => Some(createSupportedTypes(doc, source))
     }
   }

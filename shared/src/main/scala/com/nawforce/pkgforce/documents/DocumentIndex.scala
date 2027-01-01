@@ -90,6 +90,26 @@ class DocumentIndex(
       .flatMap(path => MetadataDocument(Path(path)))
   }
 
+  /** Issues found from just the names of the documents that contribute to the same type as path. This
+    * does not change the logged issues.
+    */
+  def metadataIssues(path: PathLike): Seq[Issue] = {
+    MetadataDocument(path)
+      .map(document => {
+        val nature   = document.controllingNature
+        val typeName = document.controllingTypeName(namespace).rawStringLower
+        val docs     = get(nature).getOrElse(typeName, Nil)
+        if (docs.contains(path)) {
+          val collector = new IssueLogger()
+          new MetadataValidator(collector, namespace, isGulped).validate(nature, docs)
+          collector.issuesForFileInternal(path)
+        } else {
+          Seq.empty
+        }
+      })
+      .getOrElse(Seq.empty)
+  }
+
   /** Upsert a document. Returns false if document is not visible to the index. */
   def upsert(document: MetadataDocument): Boolean = {
     if (!isVisibleFile(document.path))
