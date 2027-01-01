@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns and `OpenOptions` keep their packages, so code using them needs no import changes (#617)
 - **Breaking:** `OpenOptions.withExternalAnalysisMode`, which already had no effect, has been
   removed. Delete any calls to it (#617)
+- **Breaking:** `ServerOps.getExternalAnalysis` and `ServerOps.setExternalAnalysis`, which already
+  had no effect, have been removed along with `ExternalAnalysisConfiguration` and `AnalysisMode`
+  and its values. Delete any calls to the removed methods and references to those types (#636)
 - **Breaking:** apex-ls no longer depends on `scala-json-rpc`. The JSON support on the types the
   `Org` API returns now uses `upickle.default` in place of `JSONRPCPickler`, writing the same JSON,
   and `OpenOptions` no longer has any. Projects that relied on getting `scala-json-rpc` through
