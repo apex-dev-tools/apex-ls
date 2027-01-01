@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   come back (#619)
 - Duplicate fields and properties are now always reported, previously this needed something to use a
   field of the class (#619)
+- Completions no longer offer mangled token names such as `ntegerLitera` and `dentifie` as keywords.
+  They appeared after `when` in a `switch`, in annotation values, and where a name is expected (#628)
 - Syntax errors in field initialisers and property blocks are reported against the right workspace
   when a process opens more than one, or opens the same one again. They went to the first workspace
   opened, and later ones were cached as having no such errors (#629)
