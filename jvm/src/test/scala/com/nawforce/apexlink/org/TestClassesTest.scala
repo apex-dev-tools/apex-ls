@@ -4,13 +4,17 @@
 package com.nawforce.apexlink.org
 
 import com.nawforce.apexlink.TestHelper
+import com.nawforce.apexlink.deps.ReferencingCollector
+import com.nawforce.apexlink.deps.ReferencingCollector.NodeInfo
 import com.nawforce.apexlink.names.TypeNames.TypeNameUtils
 import com.nawforce.apexlink.rpc.{ClassTestItem, MethodTestItem, TargetLocation}
-import com.nawforce.apexlink.types.apex.SummaryDeclaration
+import com.nawforce.apexlink.types.apex.{ApexDeclaration, SummaryDeclaration}
 import com.nawforce.pkgforce.names.{Name, TypeName}
 import com.nawforce.pkgforce.path.{Location, PathLike}
 import com.nawforce.runtime.FileSystemHelper
 import org.scalatest.funsuite.AnyFunSuite
+
+import scala.collection.mutable
 
 class TestClassesTest extends AnyFunSuite with TestHelper {
 
@@ -217,6 +221,41 @@ class TestClassesTest extends AnyFunSuite with TestHelper {
       assert(
         org.getTestMethodItems(Array(extraTest)).map(_.methodName).toSeq == Seq("checksService")
       )
+    }
+  }
+
+  test("Reference traversal expands a declaration once per mode and retries rejected paths") {
+    FileSystemHelper.run(
+      Map(
+        "Service.cls"      -> "public class Service {}",
+        "LeftBranch.cls"   -> "public class LeftBranch { Service service; }",
+        "RightBranch.cls"  -> "public class RightBranch { Service service; }",
+        "JoinBranches.cls" -> "public class JoinBranches { LeftBranch left; RightBranch right; }",
+        "Downstream.cls"   -> "public class Downstream { JoinBranches joined; }"
+      )
+    ) { root =>
+      val org = createHappyOrg(root)
+      val service = org.unmanaged.orderedModules.head
+        .findModuleType(TypeName(Name("Service")))
+        .collect { case declaration: ApexDeclaration => declaration }
+        .get
+      val visits = mutable.Map.empty[(Boolean, String), Int]
+
+      ReferencingCollector.visitApexReferences(
+        Set(NodeInfo(service, primary = true), NodeInfo(service, primary = false)),
+        (primary, path) => {
+          val name  = path.head.typeName.toString
+          val key   = (primary, name)
+          val count = visits.getOrElse(key, 0) + 1
+          visits.update(key, count)
+          primary || name != "JoinBranches" || count > 1
+        }
+      )
+
+      assert(visits((true, "JoinBranches")) == 1)
+      assert(visits((false, "JoinBranches")) == 2)
+      assert(visits((true, "Downstream")) == 1)
+      assert(visits((false, "Downstream")) == 1)
     }
   }
 

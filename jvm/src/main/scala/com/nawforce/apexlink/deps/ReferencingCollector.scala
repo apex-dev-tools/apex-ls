@@ -42,12 +42,8 @@ object ReferencingCollector {
     includeTest: ApexDeclaration => Boolean
   ): Boolean = {
     val td = path.head
-    if (ApexModifiers.hasTestClassModifier(td.modifiers) && includeTest(td)) {
-      val typeName = td.typeName.toString
-      if (accum.contains(typeName))
-        return false
-      accum.put(typeName, TestInfo(td, path))
-    }
+    if (ApexModifiers.hasTestClassModifier(td.modifiers) && includeTest(td))
+      accum.getOrElseUpdate(td.typeName.toString, TestInfo(td, path))
 
     if (!primary) {
       // For non-primary searches we need to be sure we have a use relationship between holder and dependent.
@@ -115,27 +111,26 @@ object ReferencingCollector {
     false
   }
 
-  /** Visit references to the passed type declarations. The visit function is called on all unique
-    * declarations discovered, the current path being passed as a list where the head is the current
-    * node and last is the origin. Spidering continues while the function returns true. If you
-    * return false the current path is not expanded further, but it may be revisited on other
-    * unexplored branches.
+  /** Visit references to the passed type declarations. Paths run from the current declaration to
+    * the origin. A declaration is expanded once per traversal mode when the visitor returns true.
+    * When the visitor returns false, another path may still expand the declaration.
     */
   def visitApexReferences(
     sourceTds: Set[NodeInfo],
     visitPath: (Boolean, List[ApexDeclaration]) => Boolean
   ): Unit = {
-    val visited     = mutable.Set[ApexDeclaration]()
+    val expanded    = mutable.Set[NodeInfo]()
     val searchQueue = mutable.Queue[(Boolean, List[ApexDeclaration])]()
     searchQueue.enqueueAll(sourceTds.map(id => (id.primary, List(id.td))))
 
     while (searchQueue.nonEmpty) {
-      val path = searchQueue.dequeue()
-      if (visitPath(path._1, path._2)) {
-        visited.add(path._2.head)
-        getDependencyHolders(path._2.head)
-          .diff(visited)
-          .foreach(holder => searchQueue.enqueue((path._1, holder :: path._2)))
+      val (primary, path) = searchQueue.dequeue()
+      val node            = NodeInfo(path.head, primary)
+      if (!expanded.contains(node) && visitPath(primary, path)) {
+        expanded.add(node)
+        getDependencyHolders(node.td)
+          .filterNot(holder => expanded.contains(NodeInfo(holder, primary)))
+          .foreach(holder => searchQueue.enqueue((primary, holder :: path)))
       }
     }
   }
