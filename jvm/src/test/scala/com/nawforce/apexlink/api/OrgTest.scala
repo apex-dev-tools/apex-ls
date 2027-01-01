@@ -526,4 +526,24 @@ class OrgTest extends AnyFunSuite with BeforeAndAfterEach with TestHelper {
   test("Get All DependencyCounts specific directory outside workspace") {
     assert(allDependencyCountPaths("../test-classes", excludeTestClasses = true).isEmpty)
   }
+
+  Seq("pkg", "pkg/classes").foreach { unpackaged =>
+    test(s"Get All DependencyCounts returns each path in pkg once when $unpackaged is unpackaged") {
+      FileSystemHelper.run(
+        Map(
+          "sfdx-project.json" ->
+            s"""{"packageDirectories":[{"path":"pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["$unpackaged"]}}}""",
+          "pkg/classes/Foo.cls"     -> "public class Foo {}",
+          "pkg/classes/Foo.trigger" -> "trigger Foo on Account (before insert) { }"
+        )
+      ) { root =>
+        val org    = createOrg(root)
+        val counts = org.getAllDependencyCounts(root.toString, excludeTestClasses = false)
+        assert(
+          counts.map(count => Path(count.path).basename).toSeq.sorted ==
+            Seq("Foo.cls", "Foo.trigger")
+        )
+      }
+    }
+  }
 }

@@ -123,9 +123,10 @@ object OPM {
       def createModule(
         pkg: PackageImpl,
         dependencies: ArraySeq[Module],
-        index: DocumentIndex
+        index: DocumentIndex,
+        isUnpackaged: Boolean
       ): Module = {
-        new Module(pkg, dependencies, index)
+        new Module(pkg, dependencies, index, isUnpackaged)
       }
 
       OrgInfo.current.withValue(this) {
@@ -468,7 +469,7 @@ object OPM {
           })
 
         // Use paths to direct getDependencyCounts to do the work
-        getDependencyCountsInternal(paths.toArray, excludeTestClasses)
+        getDependencyCountsInternal(paths.distinct.toArray, excludeTestClasses)
       }
     }
 
@@ -553,7 +554,7 @@ object OPM {
     val basePackages: ArraySeq[PackageImpl],
     workspace: Workspace,
     layers: ArraySeq[ModuleLayer],
-    mdlFactory: (PackageImpl, ArraySeq[Module], DocumentIndex) => Module
+    mdlFactory: (PackageImpl, ArraySeq[Module], DocumentIndex, Boolean) => Module
   ) extends PackageAPI
       with DefinitionProvider
       with CompletionProvider
@@ -565,7 +566,7 @@ object OPM {
     val modules: ArraySeq[Module] =
       layers
         .foldLeft(ArraySeq[Module]())((acc, layer) => {
-          acc :+ mdlFactory(this, acc, workspace.indexes(layer))
+          acc :+ mdlFactory(this, acc, workspace.indexes(layer.indexKey), layer.isUnpackaged)
         })
 
     lazy val orderedModules: ArraySeq[Module] = modules.reverse
@@ -695,8 +696,12 @@ object OPM {
     }
   }
 
-  class Module(val pkg: PackageImpl, val dependents: ArraySeq[Module], val index: DocumentIndex)
-      extends ModuleRefresh
+  class Module(
+    val pkg: PackageImpl,
+    val dependents: ArraySeq[Module],
+    val index: DocumentIndex,
+    val isUnpackaged: Boolean
+  ) extends ModuleRefresh
       with ModuleFind
       with TypeFinder
       with ModuleCompletions {

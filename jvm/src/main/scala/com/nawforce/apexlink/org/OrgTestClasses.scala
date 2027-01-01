@@ -156,10 +156,19 @@ trait OrgTestClasses {
     })
 
     // Locate tests for the sourceIds
-    val refs = ReferencingCollector
-      .testReferences(accum.toSet)
-      .filter(_.testClass.outerTypeName.isEmpty) // Safety check, we only want outer types here
-    refs
+    val suppliedPaths = paths.toSet
+    ReferencingCollector.testReferences(
+      accum.toSet,
+      cls => {
+        val path = cls.location.path
+        // A later unpackaged module can own a file that is also in a package directory.
+        cls.outerTypeName.isEmpty &&
+        (!cls.module.isUnpackaged || suppliedPaths.contains(path) ||
+          cls.module.pkg.modules.exists(module =>
+            !module.isUnpackaged && module.isVisibleFile(path)
+          ))
+      }
+    )
   }
 
   /** Retrieve type info from a path */

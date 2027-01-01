@@ -4,13 +4,17 @@
 package com.nawforce.apexlink.org
 
 import com.nawforce.apexlink.TestHelper
+import com.nawforce.apexlink.deps.ReferencingCollector
+import com.nawforce.apexlink.deps.ReferencingCollector.NodeInfo
 import com.nawforce.apexlink.names.TypeNames.TypeNameUtils
 import com.nawforce.apexlink.rpc.{ClassTestItem, MethodTestItem, TargetLocation}
-import com.nawforce.apexlink.types.apex.SummaryDeclaration
+import com.nawforce.apexlink.types.apex.{ApexDeclaration, SummaryDeclaration}
 import com.nawforce.pkgforce.names.{Name, TypeName}
 import com.nawforce.pkgforce.path.{Location, PathLike}
 import com.nawforce.runtime.FileSystemHelper
 import org.scalatest.funsuite.AnyFunSuite
+
+import scala.collection.mutable
 
 class TestClassesTest extends AnyFunSuite with TestHelper {
 
@@ -178,6 +182,227 @@ class TestClassesTest extends AnyFunSuite with TestHelper {
         )
       )
       assert(deduplicated.map(_.name).toSeq == Seq(withNamespace(ns, "ServiceTest")))
+    }
+  }
+
+  test("Impacted queries include unpackaged tests only when their source file is supplied") {
+    FileSystemHelper.run(
+      Map(
+        "sfdx-project.json" ->
+          """{"packageDirectories":[{"path":"pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["autotests"]}}}""",
+        "pkg/Service.cls" -> "public class Service {}",
+        "pkg/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { @isTest static void checksService() { Service s; } }",
+        "autotests/ExtraTest.cls" ->
+          "@isTest private class ExtraTest { @isTest static void checksService() { Service s; } }",
+        "autotests/Broken.cls" -> "public class Broken { NonexistentType field; }"
+      )
+    ) { root =>
+      val org       = createOrg(root)
+      val service   = root.join("pkg/Service.cls").toString
+      val extraTest = root.join("autotests/ExtraTest.cls").toString
+
+      assert(getMessages(root.join("autotests/Broken.cls")).contains("NonexistentType"))
+      assert(org.getImpactedTestClasses(Array(service)).map(_.name).toSeq == Seq("ServiceTest"))
+      assert(org.getTestClassNames(Array(service)).toSeq == Seq("ServiceTest"))
+      assert(org.getTestClassItemsChanged(Array(service)).map(_.name).toSeq == Seq("ServiceTest"))
+      assert(
+        org.getImpactedTestClasses(Array(service, extraTest)).map(_.name).toSeq ==
+          Seq("ExtraTest", "ServiceTest")
+      )
+      assert(org.getTestClassNames(Array(extraTest)).toSeq == Seq("ExtraTest"))
+      assert(org.getTestClassItemsChanged(Array(extraTest)).map(_.name).toSeq == Seq("ExtraTest"))
+
+      assert(
+        org.getDeclaredTestClasses(Array.empty).map(_.name).toSeq == Seq("ExtraTest", "ServiceTest")
+      )
+      assert(org.getDeclaredTestClasses(Array(extraTest)).map(_.name).toSeq == Seq("ExtraTest"))
+      assert(org.getTestClassItems(Array(extraTest)).map(_.name).toSeq == Seq("ExtraTest"))
+      assert(
+        org.getTestMethodItems(Array(extraTest)).map(_.methodName).toSeq == Seq("checksService")
+      )
+    }
+  }
+
+  private def layeredReferences(directory: String, modifier: String): Map[String, String] = {
+    (1 to 3).flatMap { layer =>
+      val references =
+        if (layer == 1) "Service service;"
+        else s"Left${layer - 1} left; Right${layer - 1} right;"
+      Seq("Left", "Right").map { side =>
+        val name = s"$side$layer"
+        s"$directory/$name.cls" -> s"$modifier class $name { $references }"
+      }
+    }.toMap
+  }
+
+  test(
+    "Reference traversal expands layered ordinary classes once per mode and retries rejected paths"
+  ) {
+    FileSystemHelper.run(
+      Map(
+        "pkg/Service.cls"     -> "public class Service {}",
+        "pkg/ServiceImpl.cls" -> "public class ServiceImpl { Service service; }",
+        "pkg/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { ServiceImpl impl; }"
+      ) ++ layeredReferences("pkg", "public")
+    ) { root =>
+      val org     = createHappyOrg(root)
+      val results = org.getImpactedTestClasses(Array(root.join("pkg/Service.cls").toString))
+      assert(results.map(_.name).toSeq == Seq("ServiceTest"))
+      assert(results.head.explanation.toSeq == Seq("ServiceTest", "ServiceImpl", "Service"))
+
+      val service = org.unmanaged.orderedModules.head
+        .findModuleType(TypeName(Name("Service")))
+        .collect { case declaration: ApexDeclaration => declaration }
+        .get
+      val visits = mutable.Map.empty[(Boolean, String), Int]
+
+      ReferencingCollector.visitApexReferences(
+        Set(NodeInfo(service, primary = true), NodeInfo(service, primary = false)),
+        (primary, path) => {
+          val name  = path.head.typeName.toString
+          val key   = (primary, name)
+          val count = visits.getOrElse(key, 0) + 1
+          visits.update(key, count)
+          primary || name != "Left2" || count > 1
+        }
+      )
+
+      assert(visits((true, "Left3")) == 1)
+      assert(visits((false, "Left2")) == 2)
+      assert(visits((false, "Left3")) == 1)
+    }
+  }
+
+  test("Reference traversal visits each test in layered unpackaged dependencies once") {
+    FileSystemHelper.run(
+      Map(
+        "sfdx-project.json" ->
+          """{"packageDirectories":[{"path":"pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["autotests"]}}}""",
+        "pkg/Service.cls" -> "public class Service {}",
+        "pkg/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { Service service; }"
+      ) ++ layeredReferences("autotests", "@isTest public")
+    ) { root =>
+      val org = createHappyOrg(root)
+      val service = org.unmanaged.modules.head
+        .findModuleType(TypeName(Name("Service")))
+        .collect { case declaration: ApexDeclaration => declaration }
+        .get
+      val unpackagedVisits = mutable.Map.empty[String, Int]
+      val results = ReferencingCollector.testReferences(
+        Set(NodeInfo(service, primary = true)),
+        cls => {
+          if (cls.module.isUnpackaged) {
+            val name = cls.typeName.toString
+            unpackagedVisits.update(name, unpackagedVisits.getOrElse(name, 0) + 1)
+            false
+          } else {
+            true
+          }
+        }
+      )
+
+      assert(
+        unpackagedVisits.toMap == Map(
+          "Left1"  -> 1,
+          "Right1" -> 1,
+          "Left2"  -> 1,
+          "Right2" -> 1,
+          "Left3"  -> 1,
+          "Right3" -> 1
+        )
+      )
+      assert(results.map(_.explain.map(_.typeName.toString)) == Set(List("ServiceTest", "Service")))
+      assert(
+        org.getTestClassNames(Array(root.join("pkg/Service.cls").toString)).toSeq == Seq(
+          "ServiceTest"
+        )
+      )
+    }
+  }
+
+  test("Impacted tests include a subclass of a type reached first through a superclass") {
+    FileSystemHelper.run(
+      Map(
+        "Base.cls"    -> "public virtual class Base {}",
+        "Changed.cls" -> "public class Changed extends Base {}",
+        "Hop.cls"     -> "public class Hop { Changed changed; }",
+        "Mid.cls"     -> "public virtual class Mid { Base base; Hop hop; }",
+        "Sub.cls"     -> "public class Sub extends Mid {}",
+        "SubTest.cls" -> "@isTest private class SubTest { Sub sub; }"
+      )
+    ) { root =>
+      val org     = createHappyOrg(root)
+      val results = org.getImpactedTestClasses(Array(root.join("Changed.cls").toString))
+      assert(results.map(_.name).toSeq == Seq("SubTest"))
+      assert(results.head.explanation.toSeq == Seq("SubTest", "Sub", "Mid", "Hop", "Changed"))
+    }
+  }
+
+  test("Impacted tests include users of a test first reached by extending a superclass") {
+    FileSystemHelper.run(
+      Map(
+        "Base.cls"       -> "public virtual class Base {}",
+        "Changed.cls"    -> "public class Changed extends Base {}",
+        "Hop.cls"        -> "public class Hop { Changed changed; }",
+        "SharedTest.cls" -> "@isTest public class SharedTest extends Base { Hop hop; }",
+        "OtherTest.cls"  -> "@isTest private class OtherTest { SharedTest shared; }"
+      )
+    ) { root =>
+      val org     = createHappyOrg(root)
+      val results = org.getImpactedTestClasses(Array(root.join("Changed.cls").toString))
+      assert(results.map(_.name).toSeq == Seq("OtherTest", "SharedTest"))
+      assert(results.head.explanation.toSeq == Seq("OtherTest", "SharedTest", "Hop", "Changed"))
+    }
+  }
+
+  test("An ineligible unpackaged test does not hide an impacted packaged test with the same name") {
+    FileSystemHelper.run(
+      Map(
+        "sfdx-project.json" ->
+          """{"packageDirectories":[{"path":"pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["autotests"]}}}""",
+        "pkg/Service.cls"     -> "public class Service {}",
+        "pkg/ServiceImpl.cls" -> "public class ServiceImpl { Service service; }",
+        "pkg/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { @isTest static void checksService() { ServiceImpl impl; } }",
+        "autotests/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { @isTest static void checksService() { Service service; } }"
+      )
+    ) { root =>
+      val org     = createHappyOrg(root)
+      val changes = Array(root.join("pkg/Service.cls").toString)
+      val results = org.getImpactedTestClasses(changes)
+
+      assert(results.map(_.name).toSeq == Seq("ServiceTest"))
+      assert(results.head.explanation.toSeq == Seq("ServiceTest", "ServiceImpl", "Service"))
+      assert(
+        org.getTestClassItemsChanged(changes).map(_.targetLocation.targetPath).toSeq ==
+          Seq(root.join("pkg/ServiceTest.cls").toString)
+      )
+    }
+  }
+
+  Seq("src/pkg/tests", "src/pkg", "src").foreach { unpackaged =>
+    test(s"Impacted queries include tests covered by a package directory and $unpackaged") {
+      FileSystemHelper.run(
+        Map(
+          "sfdx-project.json" ->
+            s"""{"packageDirectories":[{"path":"base"},{"path":"src/pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["$unpackaged"]}}}""",
+          "base/Service.cls" -> "public class Service {}",
+          "src/pkg/tests/ServiceTest.cls" ->
+            "@isTest private class ServiceTest { @isTest static void checksService() { Service s; } }",
+          "src/pkg-extra/ExtraTest.cls" ->
+            "@isTest private class ExtraTest { @isTest static void checksService() { Service s; } }"
+        )
+      ) { root =>
+        val org = createHappyOrg(root)
+        assert(
+          org.getTestClassNames(Array(root.join("base/Service.cls").toString)).toSeq ==
+            Seq("ServiceTest")
+        )
+      }
     }
   }
 

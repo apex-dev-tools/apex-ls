@@ -67,7 +67,7 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
 
       val dir = "foo"
       project.get.layers(logger) should matchPattern {
-        case List(NamespaceLayer(None, false, List(ModuleLayer(projectPath, path, List()))))
+        case List(NamespaceLayer(None, false, List(ModuleLayer(projectPath, path, List(), false))))
             if projectPath == root && path == dir =>
       }
 
@@ -94,8 +94,8 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
                 None,
                 false,
                 List(
-                  ModuleLayer(projectPath1, path1, List()),
-                  ModuleLayer(projectPath2, path2, List())
+                  ModuleLayer(projectPath1, path1, List(), false),
+                  ModuleLayer(projectPath2, path2, List(), false)
                 )
               )
             ) if projectPath1 == root && path1 == dir1 && projectPath2 == root && path2 == dir2 =>
@@ -125,8 +125,8 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
                 None,
                 false,
                 List(
-                  ModuleLayer(projectPath1, path1, List()),
-                  ModuleLayer(projectPath2, path2, List())
+                  ModuleLayer(projectPath1, path1, List(), false),
+                  ModuleLayer(projectPath2, path2, List(), true)
                 )
               )
             ) if projectPath1 == root && path1 == dir1 && projectPath2 == root && path2 == dir2 =>
@@ -155,9 +155,9 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
               NamespaceLayer(
                 Some(Name("ns1")),
                 true,
-                List(ModuleLayer(projectPath1, path1, List()))
+                List(ModuleLayer(projectPath1, path1, List(), false))
               ),
-              NamespaceLayer(None, false, List(ModuleLayer(projectPath2, path2, List())))
+              NamespaceLayer(None, false, List(ModuleLayer(projectPath2, path2, List(), false)))
             ) if projectPath1 == root && path1 == dir1 && projectPath2 == root && path2 == dir2 =>
       }
 
@@ -184,8 +184,8 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
                 None,
                 false,
                 List(
-                  ModuleLayer(projectPath1, ".apexlink/gulp/unmanaged", List()),
-                  ModuleLayer(projectPath2, path2, List())
+                  ModuleLayer(projectPath1, ".apexlink/gulp/unmanaged", List(), false),
+                  ModuleLayer(projectPath2, path2, List(), false)
                 )
               )
             ) if projectPath1 == root && projectPath2 == root && path2 == dir2 =>
@@ -209,7 +209,7 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
 
       val dir = "foo"
       project.get.layers(logger) should matchPattern {
-        case List(NamespaceLayer(None, false, List(ModuleLayer(projectPath, path, List()))))
+        case List(NamespaceLayer(None, false, List(ModuleLayer(projectPath, path, List(), false))))
             if projectPath == root && path == dir =>
       }
 
@@ -243,7 +243,7 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
 
       val dir = "foo"
       project.get.layers(logger) should matchPattern {
-        case List(NamespaceLayer(None, false, List(ModuleLayer(projectPath, path, List()))))
+        case List(NamespaceLayer(None, false, List(ModuleLayer(projectPath, path, List(), false))))
             if projectPath == root && path == dir =>
       }
 
@@ -277,8 +277,8 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
                 None,
                 false,
                 List(
-                  ModuleLayer(projectPath1, path1, List()),
-                  ModuleLayer(projectPath2, path2, List())
+                  ModuleLayer(projectPath1, path1, List(), false),
+                  ModuleLayer(projectPath2, path2, List(), false)
                 )
               )
             ) if projectPath1 == root && path1 == dir1 && projectPath2 == root && path2 == dir2 =>
@@ -319,8 +319,13 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
                 None,
                 false,
                 List(
-                  ModuleLayer(projectPath1, path1, List()),
-                  ModuleLayer(projectPath2, path2, List(ModuleLayer(projectPath3, path3, List())))
+                  ModuleLayer(projectPath1, path1, List(), false),
+                  ModuleLayer(
+                    projectPath2,
+                    path2,
+                    List(ModuleLayer(projectPath3, path3, List(), false)),
+                    false
+                  )
                 )
               )
             )
@@ -362,8 +367,13 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
                 None,
                 false,
                 List(
-                  ModuleLayer(projectPath1, path1, List()),
-                  ModuleLayer(projectPath2, path2, List(ModuleLayer(projectPath3, path3, List())))
+                  ModuleLayer(projectPath1, path1, List(), false),
+                  ModuleLayer(
+                    projectPath2,
+                    path2,
+                    List(ModuleLayer(projectPath3, path3, List(), false)),
+                    false
+                  )
                 )
               )
             )
@@ -418,8 +428,13 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
                 None,
                 false,
                 List(
-                  ModuleLayer(projectPath1, path1, List()),
-                  ModuleLayer(projectPath2, path2, List(ModuleLayer(projectPath3, path3, List())))
+                  ModuleLayer(projectPath1, path1, List(), false),
+                  ModuleLayer(
+                    projectPath2,
+                    path2,
+                    List(ModuleLayer(projectPath3, path3, List(), false)),
+                    false
+                  )
                 )
               )
             )
@@ -457,7 +472,7 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
       project.get.layers(logger) should matchPattern {
         case List(
               NamespaceLayer(Some(Name("ext")), false, List()),
-              NamespaceLayer(None, false, List(ModuleLayer(projectPath, path1, List())))
+              NamespaceLayer(None, false, List(ModuleLayer(projectPath, path1, List(), false)))
             ) if path1 == dir1 && projectPath == root =>
       }
 
@@ -490,8 +505,12 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
       val dir1 = "foo"
       project.get.layers(logger) should matchPattern {
         case List(
-              NamespaceLayer(Some(Name("ext")), false, List(ModuleLayer(projectPath2, ".", Seq()))),
-              NamespaceLayer(None, false, List(ModuleLayer(projectPath1, path1, List())))
+              NamespaceLayer(
+                Some(Name("ext")),
+                false,
+                List(ModuleLayer(projectPath2, ".", Seq(), false))
+              ),
+              NamespaceLayer(None, false, List(ModuleLayer(projectPath1, path1, List(), false)))
             ) if path1 == dir1 && projectPath1 == root && projectPath2 == root.join("bar") =>
       }
 
@@ -535,9 +554,9 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
               NamespaceLayer(
                 Some(Name("pkg")),
                 false,
-                List(ModuleLayer(projectPath2, "bar", Seq()))
+                List(ModuleLayer(projectPath2, "bar", Seq(), false))
               ),
-              NamespaceLayer(None, false, List(ModuleLayer(projectPath1, path1, List())))
+              NamespaceLayer(None, false, List(ModuleLayer(projectPath1, path1, List(), false)))
             ) if path1 == dir1 && projectPath1 == root && projectPath2 == root.join("pkg") =>
       }
 
@@ -575,14 +594,14 @@ class ProjectLayerTest extends AnyFunSuite with BeforeAndAfter with Matchers {
               NamespaceLayer(
                 Some(Name("ext1")),
                 false,
-                List(ModuleLayer(projectPath2, ".", Seq()))
+                List(ModuleLayer(projectPath2, ".", Seq(), false))
               ),
               NamespaceLayer(
                 Some(Name("ext2")),
                 false,
-                List(ModuleLayer(projectPath3, ".", Seq()))
+                List(ModuleLayer(projectPath3, ".", Seq(), false))
               ),
-              NamespaceLayer(None, false, List(ModuleLayer(projectPath1, path1, List())))
+              NamespaceLayer(None, false, List(ModuleLayer(projectPath1, path1, List(), false)))
             )
             if path1 == dir1 && projectPath1 == root &&
               projectPath2 == root.join("bar") && projectPath3 == root.join("baz") =>

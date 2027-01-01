@@ -54,6 +54,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Impacted-test discovery skips tests from `unpackagedMetadata` unless their Apex class file is
+  explicitly supplied or is also covered by a package directory. These tests are still analysed
+  and returned by declared-test queries (#618)
+- Impacted-test discovery no longer misses tests, or returns different tests from one load to the
+  next, when a type is reached both from a changed class and from its superclass or interface. It
+  is also faster on projects with many shared dependencies (#618)
+- Dependency counts for a whole project no longer list a class or trigger twice when an
+  `unpackagedMetadata` directory is inside a package directory, or contains one (#618)
 - Project load now reports invalid strings in annotation values and unexpected tokens after
   field names at the same positions as a refresh (#626, #642)
 - Field initializer assignment errors underline the full declarator on both project load and

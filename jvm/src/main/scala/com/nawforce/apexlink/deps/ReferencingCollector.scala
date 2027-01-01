@@ -19,11 +19,18 @@ object ReferencingCollector {
 
   /** Given some Types, find all referencing Apex tests. To find all relevant tests the input should
     * include related types such as superclasses, interfaces and nested types with the primary flag
-    * set to false. Test classes included in the input will be contained in the results.
+    * set to false. The predicate selects tests for the results while allowing traversal through
+    * tests it excludes.
     */
-  def testReferences(sourceTds: Set[NodeInfo]): Set[TestInfo] = {
+  def testReferences(
+    sourceTds: Set[NodeInfo],
+    includeTest: ApexDeclaration => Boolean
+  ): Set[TestInfo] = {
     val results = mutable.Map[String, TestInfo]()
-    visitApexReferences(sourceTds, (primary, path) => testClassVisit(results, primary, path))
+    visitApexReferences(
+      sourceTds,
+      (primary, path) => testClassVisit(results, primary, path, includeTest)
+    )
     results.values.toSet
   }
 
@@ -31,16 +38,12 @@ object ReferencingCollector {
   private def testClassVisit(
     accum: mutable.Map[String, TestInfo],
     primary: Boolean,
-    path: List[ApexDeclaration]
+    path: List[ApexDeclaration],
+    includeTest: ApexDeclaration => Boolean
   ): Boolean = {
-    // Terminate search if we already have this test class
-    val typeName = path.head.typeName.toString
-    if (accum.contains(typeName))
-      return false
-
-    // Always save test classes, we don't bail out here as we want to capture test->test dependencies
-    if (ApexModifiers.hasTestClassModifier(path.head.modifiers))
-      accum.put(typeName, TestInfo(path.head, path))
+    val td = path.head
+    if (ApexModifiers.hasTestClassModifier(td.modifiers) && includeTest(td))
+      accum.getOrElseUpdate(td.typeName.toString, TestInfo(td, path))
 
     if (!primary) {
       // For non-primary searches we need to be sure we have a use relationship between holder and dependent.
@@ -108,27 +111,26 @@ object ReferencingCollector {
     false
   }
 
-  /** Visit references to the passed type declarations. The visit function is called on all unique
-    * declarations discovered, the current path being passed as a list where the head is the current
-    * node and last is the origin. Spidering continues while the function returns true. If you
-    * return false the current path is not expanded further, but it may be revisited on other
-    * unexplored branches.
+  /** Visit references to the passed type declarations. Paths run from the current declaration to
+    * the origin. A declaration is expanded once per traversal mode when the visitor returns true.
+    * When the visitor returns false, another path may still expand the declaration.
     */
   def visitApexReferences(
     sourceTds: Set[NodeInfo],
     visitPath: (Boolean, List[ApexDeclaration]) => Boolean
   ): Unit = {
-    val visited     = mutable.Set[ApexDeclaration]()
+    val expanded    = mutable.Set[NodeInfo]()
     val searchQueue = mutable.Queue[(Boolean, List[ApexDeclaration])]()
     searchQueue.enqueueAll(sourceTds.map(id => (id.primary, List(id.td))))
 
     while (searchQueue.nonEmpty) {
-      val path = searchQueue.dequeue()
-      if (visitPath(path._1, path._2)) {
-        visited.add(path._2.head)
-        getDependencyHolders(path._2.head)
-          .diff(visited)
-          .foreach(holder => searchQueue.enqueue((path._1, holder :: path._2)))
+      val (primary, path) = searchQueue.dequeue()
+      val node            = NodeInfo(path.head, primary)
+      if (!expanded.contains(node) && visitPath(primary, path)) {
+        expanded.add(node)
+        getDependencyHolders(node.td)
+          .filterNot(holder => expanded.contains(NodeInfo(holder, primary)))
+          .foreach(holder => searchQueue.enqueue((primary, holder :: path)))
       }
     }
   }

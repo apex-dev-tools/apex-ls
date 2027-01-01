@@ -35,7 +35,7 @@ case class NamespaceLayer(namespace: Option[Name], isGulped: Boolean, layers: Se
     extends Layer {
   def indexes(logger: IssueLogger): Map[ModuleLayer, DocumentIndex] =
     layers.foldLeft(Map[ModuleLayer, DocumentIndex]())((acc, layer) =>
-      acc + (layer -> layer.index(logger, namespace, isGulped))
+      acc + (layer.indexKey -> layer.index(logger, namespace, isGulped))
     )
 }
 
@@ -46,10 +46,16 @@ case class NamespaceLayer(namespace: Option[Name], isGulped: Boolean, layers: Se
 case class ModuleLayer(
   projectPath: PathLike,
   relativePath: String,
-  dependencies: Seq[ModuleLayer]
+  dependencies: Seq[ModuleLayer],
+  isUnpackaged: Boolean = false
 ) {
 
   val path: PathLike = projectPath.join(relativePath)
+
+  /** Key for the layer's index. A directory that is both packaged and unpackaged has one index, so
+    * that changes to it are seen by both modules.
+    */
+  def indexKey: ModuleLayer = copy(isUnpackaged = false)
 
   def pathRelativeTo(root: PathLike): String = {
     path.toString.substring(root.toString.length)
