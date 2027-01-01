@@ -19,11 +19,18 @@ object ReferencingCollector {
 
   /** Given some Types, find all referencing Apex tests. To find all relevant tests the input should
     * include related types such as superclasses, interfaces and nested types with the primary flag
-    * set to false. Test classes included in the input will be contained in the results.
+    * set to false. The predicate selects tests for the results while allowing traversal through
+    * tests it excludes.
     */
-  def testReferences(sourceTds: Set[NodeInfo]): Set[TestInfo] = {
+  def testReferences(
+    sourceTds: Set[NodeInfo],
+    includeTest: ApexDeclaration => Boolean
+  ): Set[TestInfo] = {
     val results = mutable.Map[String, TestInfo]()
-    visitApexReferences(sourceTds, (primary, path) => testClassVisit(results, primary, path))
+    visitApexReferences(
+      sourceTds,
+      (primary, path) => testClassVisit(results, primary, path, includeTest)
+    )
     results.values.toSet
   }
 
@@ -31,16 +38,16 @@ object ReferencingCollector {
   private def testClassVisit(
     accum: mutable.Map[String, TestInfo],
     primary: Boolean,
-    path: List[ApexDeclaration]
+    path: List[ApexDeclaration],
+    includeTest: ApexDeclaration => Boolean
   ): Boolean = {
-    // Terminate search if we already have this test class
-    val typeName = path.head.typeName.toString
-    if (accum.contains(typeName))
-      return false
-
-    // Always save test classes, we don't bail out here as we want to capture test->test dependencies
-    if (ApexModifiers.hasTestClassModifier(path.head.modifiers))
-      accum.put(typeName, TestInfo(path.head, path))
+    val td = path.head
+    if (ApexModifiers.hasTestClassModifier(td.modifiers) && includeTest(td)) {
+      val typeName = td.typeName.toString
+      if (accum.contains(typeName))
+        return false
+      accum.put(typeName, TestInfo(td, path))
+    }
 
     if (!primary) {
       // For non-primary searches we need to be sure we have a use relationship between holder and dependent.

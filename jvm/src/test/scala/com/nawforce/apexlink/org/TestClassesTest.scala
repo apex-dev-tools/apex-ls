@@ -220,6 +220,32 @@ class TestClassesTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("An ineligible unpackaged test does not hide an impacted packaged test with the same name") {
+    FileSystemHelper.run(
+      Map(
+        "sfdx-project.json" ->
+          """{"packageDirectories":[{"path":"pkg"}],"plugins":{"apex-ls":{"unpackagedMetadata":["autotests"]}}}""",
+        "pkg/Service.cls"     -> "public class Service {}",
+        "pkg/ServiceImpl.cls" -> "public class ServiceImpl { Service service; }",
+        "pkg/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { @isTest static void checksService() { ServiceImpl impl; } }",
+        "autotests/ServiceTest.cls" ->
+          "@isTest private class ServiceTest { @isTest static void checksService() { Service service; } }"
+      )
+    ) { root =>
+      val org     = createHappyOrg(root)
+      val changes = Array(root.join("pkg/Service.cls").toString)
+      val results = org.getImpactedTestClasses(changes)
+
+      assert(results.map(_.name).toSeq == Seq("ServiceTest"))
+      assert(results.head.explanation.toSeq == Seq("ServiceTest", "ServiceImpl", "Service"))
+      assert(
+        org.getTestClassItemsChanged(changes).map(_.targetLocation.targetPath).toSeq ==
+          Seq(root.join("pkg/ServiceTest.cls").toString)
+      )
+    }
+  }
+
   Seq("src/pkg/tests", "src/pkg", "src").foreach { unpackaged =>
     test(s"Impacted queries include tests covered by a package directory and $unpackaged") {
       FileSystemHelper.run(
