@@ -275,6 +275,35 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("Restored class with a method body syntax error is available to dependants") {
+    def source(end: String): String =
+      s"public class Bar {\n public static void help() { Integer x = 1$end }\n}"
+    session("a/Bar.cls" -> source(""), "b/Bar.cls" -> bar, "Foo.cls" -> foo(";")) { s =>
+      s.delete("b/Bar.cls")
+      assert(s.messages("a/Bar.cls").count(_.startsWith("Syntax")) == 1)
+      assert(!s.messages("Foo.cls").exists(_.startsWith("Missing")))
+
+      s.write("Foo.cls", foo("; Bar.help()"))
+      s.write("Foo.cls", foo(";"))
+      s.write("a/Bar.cls", source(";"))
+      assert(!s.messages("a/Bar.cls").exists(_.startsWith("Syntax")))
+    }
+  }
+
+  test("Surviving class that can not be parsed is not restored") {
+    session(
+      "a/Bar.cls" -> "public class Bar {\n public static void help( {}\n}",
+      "b/Bar.cls" -> bar,
+      "Foo.cls"   -> foo(";")
+    ) { s =>
+      s.delete("b/Bar.cls")
+      assert(s.messages("a/Bar.cls").exists(_.startsWith("Syntax")))
+      assert(s.messages("Foo.cls").exists(_.startsWith("Missing")))
+      s.write("a/Bar.cls", bar)
+      assert(!s.messages("Foo.cls").exists(_.startsWith("Missing")))
+    }
+  }
+
   test("Deleting one of two trigger files keeps the remaining trigger") {
     session(
       "a/Foo.trigger" -> "trigger Foo on Account (before insert) { Bar.help(); Integer x = 1 }",

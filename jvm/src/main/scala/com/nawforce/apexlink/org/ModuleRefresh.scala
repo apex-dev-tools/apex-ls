@@ -17,6 +17,7 @@ package com.nawforce.apexlink.org
 import com.nawforce.apexlink.finding.TypeResolver.TypeCache
 import com.nawforce.apexlink.names.TypeNames
 import com.nawforce.apexlink.names.TypeNames.TypeNameUtils
+import com.nawforce.apexlink.opcst.OutlineParserFullDeclaration
 import com.nawforce.apexlink.types.apex.{FullDeclaration, SummaryDeclaration, TriggerDeclaration}
 import com.nawforce.apexlink.types.core.{DependencyHolder, DependentType, TypeId}
 import com.nawforce.apexlink.types.other.{
@@ -134,40 +135,70 @@ trait ModuleRefresh {
     }
 
     // Create type & forward holders to limit need for invalidation chaining
-    val newDeclarations = replacement match {
-      case Some((survivor, source)) =>
-        createTypes(survivor, Some(source), forceConstruct = false)
-      case None => createTypes(doc, sourceOpt, forceConstruct = true)
+    replacement match {
+      case Some((survivor: ApexClassDocument, source)) => restoreClass(doc, survivor, source)
+      case Some((survivor, source)) => updateTypes(doc, createTypes(survivor, Some(source)))
+      case None                     => updateTypes(doc, createTypes(doc, sourceOpt))
     }
+  }
+
+  /* Load as StreamDeployer does, so that the same classes are available as after a cold load. The outline
+   * parser accepts errors in method bodies, the full parser is used if it, or validation, fails. */
+  private def restoreClass(
+    doc: MetadataDocument,
+    survivor: ApexClassDocument,
+    source: SourceData
+  ): Seq[(TypeId, Set[TypeId])] = {
+    OutlineParserFullDeclaration
+      .toFullDeclaration(survivor, source, this)
+      .flatMap(newType => {
+        val holders = replaceWithHolders(newType)
+        Option.when(newType.tryValidate())(Seq((TypeId(this, doc.typeName(namespace)), holders)))
+      })
+      .getOrElse(
+        updateTypes(
+          doc,
+          Some(FullDeclaration.create(this, survivor, source, forceConstruct = false).toSeq)
+        )
+      )
+  }
+
+  private def updateTypes(
+    doc: MetadataDocument,
+    newDeclarations: Option[Seq[DependentType]]
+  ): Seq[(TypeId, Set[TypeId])] = {
     newDeclarations match {
       case None => reValidateControllingType(doc) // doc can't create a type (i.e. meta files)
       case Some(newTypes) =>
         val typeId = TypeId(this, doc.typeName(namespace))
         if (newTypes.nonEmpty) {
           newTypes.map(newType => {
-            val existingType = getDependentType(newType.typeName)
-            val holders = existingType
-              .map(_.getTypeDependencyHolders)
-              .getOrElse(DependentType.emptyTypeDependencyHolders)
-            newType.setTypeDependencyHolders(holders)
-
-            // Update and validate
             val previousControllers =
-              existingType.map(detachVisualforceHolders).getOrElse(Set.empty)
-            replaceType(newType.typeName, Some(newType))
+              getDependentType(newType.typeName).map(detachVisualforceHolders).getOrElse(Set.empty)
+            val holders = replaceWithHolders(newType)
             newType.safeValidate()
             updateControllerUsage(newType, previousControllers)
-            (typeId, holders.toSet)
+            (typeId, holders)
           })
         } else {
-          val existingType = getDependentType(typeId.typeName)
-          val holders = existingType
-            .map(_.getTypeDependencyHolders)
-            .getOrElse(DependentType.emptyTypeDependencyHolders)
+          val holders = typeHolders(typeId.typeName)
           removeTypes(doc)
           Seq((typeId, holders.toSet))
         }
     }
+  }
+
+  private def typeHolders(typeName: TypeName) =
+    getDependentType(typeName)
+      .map(_.getTypeDependencyHolders)
+      .getOrElse(DependentType.emptyTypeDependencyHolders)
+
+  /* Replace a type, forwarding the holders of the existing type, which are returned. */
+  private def replaceWithHolders(newType: DependentType): Set[TypeId] = {
+    val holders = typeHolders(newType.typeName)
+    newType.setTypeDependencyHolders(holders)
+    replaceType(newType.typeName, Some(newType))
+    holders.toSet
   }
 
   private def visualforceControllers(td: DependentType): Set[TypeId] = {
@@ -273,23 +304,21 @@ trait ModuleRefresh {
 
   private def createTypes(
     doc: MetadataDocument,
-    source: Option[SourceData],
-    forceConstruct: Boolean
+    source: Option[SourceData]
   ): Option[Seq[DependentType]] = {
     doc match {
       case _: ApexTriggerMetaDocument | _: ApexClassMetaDocument => None
-      case _ => Some(createSupportedTypes(doc, source, forceConstruct))
+      case _ => Some(createSupportedTypes(doc, source))
     }
   }
 
   private def createSupportedTypes(
     doc: MetadataDocument,
-    source: Option[SourceData],
-    forceConstruct: Boolean
+    source: Option[SourceData]
   ): Seq[DependentType] = {
     doc match {
       case doc: ApexClassDocument =>
-        source.flatMap(s => FullDeclaration.create(this, doc, s, forceConstruct)).toSeq
+        source.flatMap(s => FullDeclaration.create(this, doc, s, forceConstruct = true)).toSeq
 
       case _: ApexTriggerDocument =>
         source.flatMap(s => TriggerDeclaration.create(this, doc.path, s)).toSeq
