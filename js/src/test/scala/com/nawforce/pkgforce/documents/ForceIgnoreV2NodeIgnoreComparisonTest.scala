@@ -57,7 +57,15 @@ class ForceIgnoreV2NodeIgnoreComparisonTest extends AnyFunSuite {
 
           assert(
             nodeIgnoreResult == forceIgnoreResult,
-            s"Mismatch for path '$path': node-ignore=$nodeIgnoreResult, ForceIgnoreV2=$forceIgnoreResult"
+            s"Mismatch for rules $patterns path '$path': node-ignore=$nodeIgnoreResult, ForceIgnoreV2=$forceIgnoreResult"
+          )
+
+          val nodeIgnoreDirectory  = nodeIgnore.ignores(path + "/")
+          val forceIgnoreDirectory = !forceIgnore.includeDirectory(root.join(path))
+
+          assert(
+            nodeIgnoreDirectory == forceIgnoreDirectory,
+            s"Mismatch for rules $patterns directory '$path': node-ignore=$nodeIgnoreDirectory, ForceIgnoreV2=$forceIgnoreDirectory"
           )
         }
     }
@@ -146,5 +154,63 @@ class ForceIgnoreV2NodeIgnoreComparisonTest extends AnyFunSuite {
     )
 
     compareWithNodeIgnore(patterns, testPaths)
+  }
+
+  test("Issue #640: Plain names, **/dir/ and a/dir/ comparison") {
+    compareWithNodeIgnore(
+      Seq("node_modules"),
+      Seq("node_modules", "node_modules/lib/index.js", "a/node_modules/index.js", "node_modules2/a")
+    )
+    compareWithNodeIgnore(Seq("foo*"), Seq("foo", "food/a.txt", "a/food/b/c.txt", "barfoo/a.txt"))
+    compareWithNodeIgnore(Seq("a/b"), Seq("a/b", "a/b/c.txt", "b/a/b/c.txt", "a/bc/d.txt"))
+    compareWithNodeIgnore(
+      Seq("**/temp/"),
+      Seq("temp", "temp/file.txt", "a/temp", "a/temp/file.txt", "mytemp/file.txt")
+    )
+    compareWithNodeIgnore(Seq("a/temp/"), Seq("a/temp", "a/temp/file.txt", "b/a/temp/file.txt"))
+  }
+
+  test("Issue #640: Generated rules comparison") {
+    val names =
+      Seq("foo", "foo*", "f?o", "*", "**", "foo**", "**foo", "[a-f]oo", "\\*", "FOO", "a ")
+    val rules = names.flatMap(name =>
+      Seq(
+        name,
+        s"$name/",
+        s"/$name",
+        s"**/$name",
+        s"**/$name/",
+        s"$name/**",
+        s"a/$name",
+        s"a/$name/"
+      ) ++
+        Seq(s"a/**/$name", s"$name/b", s"**/$name/**/b/", s"$name\r")
+    ) ++ Seq(
+      "x[^a]y",
+      "x[!a]y",
+      "x[z-a]y",
+      "x[]y",
+      "x[",
+      "[a[b]",
+      "[a&&b]",
+      "a\\b",
+      "a\\c",
+      "a\\",
+      "a\\1"
+    )
+    val negated = Seq("!foo", "!foo/", "!a/", "!a/foo", "!**/b", "!")
+    val paths =
+      Seq("foo", "food", "fxo", "FOO", "boo", "*", "a", "b", "&", "[", "xay", "xy", "x^y", "a\\b")
+
+    val allPaths = paths ++ paths.flatMap(path =>
+      Seq(s"a/$path", s"b/a/$path", s"$path/b", s"$path/c/b", s"a/$path/b/c.txt")
+    )
+    rules.foreach { rule =>
+      compareWithNodeIgnore(Seq(rule), allPaths)
+      negated.foreach { negate =>
+        compareWithNodeIgnore(Seq(rule, negate), allPaths)
+        compareWithNodeIgnore(Seq(negate, rule), allPaths)
+      }
+    }
   }
 }

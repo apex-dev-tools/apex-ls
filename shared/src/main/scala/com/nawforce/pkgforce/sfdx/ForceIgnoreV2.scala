@@ -17,6 +17,7 @@ import com.nawforce.pkgforce.diagnostics._
 import com.nawforce.pkgforce.path.{Location, PathLike}
 import com.nawforce.runtime.platform.{Environment, Path}
 
+import java.util.regex.PatternSyntaxException
 import scala.collection.compat.immutable.ArraySeq
 import scala.util.matching.Regex
 
@@ -45,10 +46,12 @@ class ForceIgnoreV2(rootPath: PathLike, rules: Seq[IgnoreRuleV2]) {
   }
 
   private def include(path: PathLike, isDirectory: Boolean): Boolean = {
+    // Rules apply to paths below the root, never to the root itself
+    if (path == rootPath)
+      return true
+
     // Calculate relative path from root to target and check if path is under root in one step
-    val relativePath = if (path == rootPath) {
-      ""
-    } else {
+    val relativePath = {
       // Since PathLike stores normalized absolute paths, we need to compute the relative path
       val pathStr = path.toString
       if (pathStr.startsWith(rootStr)) {
@@ -78,7 +81,7 @@ class ForceIgnoreV2(rootPath: PathLike, rules: Seq[IgnoreRuleV2]) {
           // Check cache first, then compute and cache result
           val isParentIgnored = parentDirCache.getOrElseUpdate(
             parentDirPath, {
-              !testPath(parentDirPath, isDirectory = true)
+              !testPath(parentDirPath)
             }
           )
 
@@ -90,11 +93,11 @@ class ForceIgnoreV2(rootPath: PathLike, rules: Seq[IgnoreRuleV2]) {
       }
     }
 
-    // Now test the path itself
-    testPath(relativePath, isDirectory)
+    // Now test the path itself, directories need a trailing slash to match directory rules
+    testPath(if (isDirectory) relativePath + "/" else relativePath)
   }
 
-  private def testPath(relativePath: String, isDirectory: Boolean): Boolean = {
+  private def testPath(relativePath: String): Boolean = {
     // Apply rules using node-ignore 5.3.2 exact logic from _testOne method
     var ignored   = false
     var unignored = false
@@ -143,13 +146,21 @@ object ForceIgnoreV2 {
 case class IgnoreRuleV2(pattern: String, negated: Boolean, directoryOnly: Boolean) {
 
   // Convert gitignore pattern to regex - EXACT port of node-ignore makeRegex
-  private lazy val regex: Regex = {
-    // NodeIgnoreExact.makeRegex returns pattern with (?i) flag included for case-insensitive matching
-    NodeIgnoreExact.makeRegex(pattern).r
+  private lazy val regex: Option[Regex] = {
+    // NodeIgnoreExact.makeRegex returns pattern with flags included for case-insensitive matching
+    try {
+      Some(NodeIgnoreExact.makeRegex(pattern).r)
+    } catch {
+      // node-ignore rejects these as well, such as [~-!], so there is no result to match
+      case ex: PatternSyntaxException =>
+        LoggerOps.info(s"Skipping invalid ignore rule '$pattern': ${ex.getDescription}")
+        None
+    }
   }
 
   def matches(relativePath: String): Boolean = {
-    regex.matches(relativePath)
+    // The regex may match only part of the path, as with JavaScript RegExp.test
+    regex.exists(_.findFirstIn(relativePath).isDefined)
   }
 }
 
@@ -180,9 +191,9 @@ object IgnoreRuleV2 {
       .filter { pattern =>
         // checkPattern logic from node-ignore
         pattern.nonEmpty &&
-        !pattern.matches("^\\s+$") &&             // REGEX_TEST_BLANK_LINE
-        !pattern.matches("(?:[^\\\\]|^)\\\\$") && // REGEX_INVALID_TRAILING_BACKSLASH
-        !pattern.startsWith("#")                  // Comments
+        !pattern.matches(s"${NodeIgnoreExact.WHITESPACE}+") && // REGEX_TEST_BLANK_LINE
+        !pattern.matches(".*(?:[^\\\\]|^)\\\\$") &&            // REGEX_INVALID_TRAILING_BACKSLASH
+        !pattern.startsWith("#")                               // Comments
       }
       .map(fromPattern)
       .toIndexedSeq

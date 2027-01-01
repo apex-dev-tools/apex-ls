@@ -63,6 +63,35 @@ class DocumentIndexTest extends AnyFunSuite with BeforeAndAfter {
     }
   }
 
+  test("ignored directories are not searched") {
+    FileSystemHelper.run(
+      Map[String, String](
+        ".forceignore"      -> "**/temp/\nold",
+        "pkg/Foo.cls"       -> "",
+        "pkg/temp/Bar.cls"  -> "",
+        "pkg/old/a/Baz.cls" -> ""
+      )
+    ) { root: PathLike =>
+      val index = DocumentIndex(logger, None, isGulped = false, root, root.join("pkg"))
+      assert(index.get(ApexNature).keySet == Set("foo"))
+      assert(!index.isVisibleFile(root.join("pkg/temp/Bar.cls")))
+    }
+  }
+
+  test("re-included directory is searched") {
+    FileSystemHelper.run(
+      Map[String, String](
+        ".forceignore"  -> "/*\n!/pkg/",
+        "pkg/a/Foo.cls" -> "",
+        "other/Bar.cls" -> ""
+      )
+    ) { root: PathLike =>
+      val index = DocumentIndex(logger, None, isGulped = false, root, root)
+      assert(index.get(ApexNature).keySet == Set("foo"))
+      assert(index.isVisibleFile(root.join("pkg/a/Foo.cls")))
+    }
+  }
+
   test("class file found") {
     FileSystemHelper.run(Map[String, String]("pkg/Foo.cls" -> "public class Foo {}")) {
       root: PathLike =>

@@ -20,6 +20,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Unterminated string literal" rather than as an invalid escape (#624)
 - A `'''` literal whose opening quotes are followed by a bare CR now says that LF or CRLF is required
   there, rather than only asking for a new line (#621)
+- `.forceignore` rules, and `path` patterns in the `exclude` setting of `sfdx-project.json`, now give
+  the same results as the node-ignore 5.3.2 package. Check your rules when upgrading, as some
+  files may appear in or disappear from the analysis (#640):
+  - More files are ignored. A rule without a trailing slash, such as `node_modules`, `foo*` or
+    `a/b`, now also ignores everything inside a matching directory. `**/temp/` now also matches a
+    `temp` directory next to the `.forceignore` file, and a rule ending in `**` after other text, such
+    as `foo**`, now works
+  - Fewer files are ignored. `a/temp/` now only matches from the directory holding the
+    `.forceignore` file, so `b/a/temp` is included. Use `**/a/temp/` to match it at any depth
+  - A directory re-included by a rule with a trailing slash, such as `/*` followed by
+    `!/force-app/`, is now loaded
+  - `[^abc]` now matches one of `^`, `a`, `b` or `c`, as node-ignore has no negated ranges. It used
+    to match any other character
+  - Escapes such as `\*` now work, and a rule with an unclosed bracket or reversed range, such as
+    `foo[` or `[z-a]`, no longer stops the workspace loading. Any rule that is still invalid, such
+    as `[~-!]`, is skipped
 
 ### Removed
 
@@ -43,6 +59,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[FIND '...']` no longer report syntax errors (#624)
 - Completions after `when` in a `switch` and in annotation values no longer offer string literals as
   mangled keywords such as `tringLitera` (#624)
+- Syntax errors, "meta file is missing" and duplicate file errors, and duplicate field errors are no
+  longer lost when a class, trigger or page is validated again after a refresh, or when only its
+  `-meta.xml` file is refreshed. Errors that have been fixed in an abstract superclass no longer
+  come back (#619)
+- Errors in a class are no longer lost when a class that extends one of its abstract inner classes is
+  validated again after a refresh (#619)
+- Duplicate fields and properties are now always reported, previously this needed something to use a
+  field of the class (#619)
+- Completions no longer offer mangled token names such as `ntegerLitera` and `dentifie` as keywords.
+  They appeared after `when` in a `switch`, in annotation values, and where a name is expected (#628)
 - Syntax errors in field initialisers and property blocks are reported against the right workspace
   when a process opens more than one, or opens the same one again. They went to the first workspace
   opened, and later ones were cached as having no such errors (#629)

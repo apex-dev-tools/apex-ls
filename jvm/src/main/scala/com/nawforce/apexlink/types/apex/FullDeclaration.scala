@@ -257,6 +257,15 @@ abstract class FullDeclaration(
       OrgInfo.logError(td.location, s"Duplicate type name '${td.name.toString}'")
     )
 
+    // Check for duplicate fields & properties
+    localFields
+      .groupBy(_.name)
+      .values
+      .flatMap(_.tail)
+      .foreach(field =>
+        OrgInfo.logError(field.idPathLocation, s"Duplicate field/property: '${field.name}'")
+      )
+
     // Check single use lifecycle annotations
     FullDeclaration.singleMethodAnnotations.foreach(annotation =>
       localMethods

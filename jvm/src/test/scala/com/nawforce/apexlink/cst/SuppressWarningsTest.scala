@@ -104,7 +104,7 @@ class SuppressWarningsTest extends AnyFunSuite with TestHelper {
 
   test("Field Suppress (PMD)") {
     typeDeclaration(
-      "public class Dummy {class Inner {Integer b; List<Inner> a; @SuppressWarnings('PMD') Integer b = a[null].b;}}"
+      "public class Dummy {class Inner {Integer b; List<Inner> a; @SuppressWarnings('PMD') Integer c = a[null].b;}}"
     )
     assert(!hasIssues)
   }
