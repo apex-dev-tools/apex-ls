@@ -14,7 +14,7 @@
 package com.nawforce.apexlink.plugins
 
 import com.nawforce.apexlink.plugins.PluginsManager.activePlugins
-import com.nawforce.apexlink.types.core.DependentType
+import com.nawforce.apexlink.types.core.{DependentType, TypeId}
 
 import java.lang.reflect.Constructor
 import scala.collection.mutable
@@ -28,7 +28,8 @@ class PluginsManager(isLibrary: Boolean = false, unusedEnabled: Boolean = true) 
   private val availablePlugins = activePlugins().filter(constructor =>
     unusedEnabled || constructor.getDeclaringClass != classOf[UnusedPlugin]
   )
-  private val livePlugins = new mutable.HashMap[DependentType, Option[Plugin]]()
+  private val pendingAnalysis = mutable.Set[TypeId]()
+  private val livePlugins     = new mutable.HashMap[DependentType, Option[Plugin]]()
 
   /** Create a new plugin dispatcher for a DependentType. */
   def createPlugin(td: DependentType): Plugin = {
@@ -37,8 +38,22 @@ class PluginsManager(isLibrary: Boolean = false, unusedEnabled: Boolean = true) 
     plugin
   }
 
+  /** Schedule analysis of the current declaration once the dependency graph has settled. */
+  def scheduleTypeAnalysis(typeId: TypeId): Unit = {
+    if (availablePlugins.nonEmpty)
+      pendingAnalysis.add(typeId)
+  }
+
   /** Close all open plugins. */
   def closePlugins(): Unit = {
+    pendingAnalysis.foreach(id =>
+      id.module.moduleType(id.typeName).foreach {
+        case td: DependentType if !livePlugins.contains(td) => createPlugin(td)
+        case _                                              => ()
+      }
+    )
+    pendingAnalysis.clear()
+
     val toClose = livePlugins.filter(_._2.nonEmpty)
     toClose.keys.foreach(dt => livePlugins.put(dt, None))
 

@@ -57,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Apex classes used as Visualforce controllers or extensions in another package directory
+  are recognized as used on project load (#648).
+- Unused warnings update when an Apex class or trigger is deleted or edited to remove its
+  last reference to another class (#649).
+
 - Impacted-test discovery skips tests from `unpackagedMetadata` unless their Apex class file is
   explicitly supplied or is also covered by a package directory. These tests are still analysed
   and returned by declared-test queries (#618)
