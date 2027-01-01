@@ -114,7 +114,13 @@ final case class PageDeclaration(
     // We only want to validate one of them to avoid duplicate diagnostics
     val uniquePages = localPages.map(page => (page.location.path, page)).toMap.values
     uniquePages.foreach(_.validate())
-    propagateOuterDependencies(new TypeCache())
+    propagateOuterDependencies(localControllerDependencies)
+  }
+
+  private[apexlink] def localControllerDependencies: Set[TypeId] = {
+    val controllers = mutable.Set[TypeId]()
+    gatherPageDependencies(localPages, controllers, apexOnly = true, outerTypesOnly = true)
+    controllers.toSet
   }
 
   override def gatherDependencies(
@@ -123,11 +129,20 @@ final case class PageDeclaration(
     outerTypesOnly: Boolean,
     typeCache: TypeCache
   ): Unit = {
-    val dependents = mutable.Set[Dependent]()
-    localPages.foreach(page => page.dependencies().foreach(dependents.add))
-    DependentType.dependentsToTypeIds(module, dependents, apexOnly, outerTypesOnly, dependsOn)
+    gatherPageDependencies(pages, dependsOn, apexOnly, outerTypesOnly)
     if (!apexOnly)
       module.baseModules.foreach(bp => dependsOn.add(bp.pages.typeId))
+  }
+
+  private def gatherPageDependencies(
+    pages: ArraySeq[Page],
+    dependsOn: mutable.Set[TypeId],
+    apexOnly: Boolean,
+    outerTypesOnly: Boolean
+  ): Unit = {
+    val dependents = mutable.Set[Dependent]()
+    pages.foreach(page => page.dependencies().foreach(dependents.add))
+    DependentType.dependentsToTypeIds(module, dependents, apexOnly, outerTypesOnly, dependsOn)
   }
 }
 

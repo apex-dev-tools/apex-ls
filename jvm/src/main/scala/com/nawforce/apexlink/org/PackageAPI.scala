@@ -326,10 +326,14 @@ trait PackageAPI extends Package {
       .foreach(r => {
         LoggerOps.debug(s"Removing ${r._1}")
         try {
-          refreshInternal(r._1).map(refreshResult => {
-            removed += refreshResult._1
-            references ++= refreshResult._2
-          })
+          refreshInternal(r._1).foreach { case (typeId, holders) =>
+            // A surviving Apex declaration may depend on another type restored later in this batch.
+            typeId.module.moduleType(typeId.typeName) match {
+              case Some(_: ApexClassDeclaration) | Some(_: TriggerDeclaration) =>
+              case _                                                           => removed += typeId
+            }
+            references ++= holders
+          }
         } catch {
           case ex: IllegalArgumentException => LoggerOps.debug(ex.getMessage)
         }

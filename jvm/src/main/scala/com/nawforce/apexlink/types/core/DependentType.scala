@@ -99,6 +99,10 @@ trait DependentType extends TypeDeclaration {
   def propagateOuterDependencies(typeCache: TypeCache): Unit = {
     val dependsOn = mutable.Set[TypeId]()
     gatherDependencies(dependsOn, apexOnly = false, outerTypesOnly = true, typeCache)
+    propagateOuterDependencies(dependsOn)
+  }
+
+  protected def propagateOuterDependencies(dependsOn: Iterable[TypeId]): Unit = {
     dependsOn.foreach(dependentTypeName =>
       getOutermostDeclaration(dependentTypeName).map(_.addTypeDependencyHolder(this.typeId))
     )

@@ -4,9 +4,11 @@
 package com.nawforce.apexlink.pkg
 
 import com.nawforce.apexlink.TestHelper
+import com.nawforce.apexlink.names.TypeNames
 import com.nawforce.apexlink.org.OPM
 import com.nawforce.apexlink.plugins.UnusedPlugin
 import com.nawforce.pkgforce.documents.ParsedCache
+import com.nawforce.pkgforce.names.{Name, TypeIdentifier, TypeName}
 import com.nawforce.pkgforce.path.PathLike
 import com.nawforce.runtime.FileSystemHelper
 import org.scalatest.Assertion
@@ -40,18 +42,27 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
       refresh(name)
     }
 
-    def delete(name: String): Assertion = {
-      pathOf(name).delete()
-      refresh(name)
+    def delete(names: String*): Assertion = {
+      names.foreach(name => pathOf(name).delete())
+      refresh(names: _*)
     }
 
     def messages(name: String): Seq[String] =
       issuesOf(org).getOrElse(pathOf(name).toString, Seq.empty)
 
-    private def refresh(name: String): Assertion = {
-      org.unmanaged.refresh(pathOf(name), highPriority = true)
+    def apexDependencies(typeName: TypeName): Set[TypeIdentifier] =
+      org.unmanaged
+        .getDependencies(
+          TypeIdentifier(None, typeName),
+          outerInheritanceOnly = false,
+          apexOnly = true
+        )
+        .toSet
+
+    private def refresh(names: String*): Assertion = {
+      org.unmanaged.refreshAll(names.map(pathOf).toArray)
       org.flush()
-      withClue(s"After refresh of $name: ") {
+      withClue(s"After refresh of ${names.mkString(", ")}: ") {
         assert(issuesOf(org) == coldIssues(root))
       }
     }
@@ -251,6 +262,19 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("Restored classes are revalidated when another class is restored in the same batch") {
+    session(
+      "a/Bar.cls" -> "public class Bar { void use() { Baz.help(); } }",
+      "a/Baz.cls" -> "public class Baz { void use() { Bar.help(); } }",
+      "b/Bar.cls" -> bar,
+      "b/Baz.cls" -> bar.replace("Bar", "Baz")
+    ) { s =>
+      s.delete("b/Bar.cls", "b/Baz.cls")
+      assert(s.messages("a/Bar.cls").exists(_.contains("No matching method")))
+      assert(s.messages("a/Baz.cls").exists(_.contains("No matching method")))
+    }
+  }
+
   test("Deleting one of two trigger files keeps the remaining trigger") {
     session(
       "a/Foo.trigger" -> "trigger Foo on Account (before insert) { Bar.help(); Integer x = 1 }",
@@ -409,6 +433,7 @@ class RefreshIssueParityTest extends AnyFunSuite with TestHelper {
       "app/Foo.cls"  -> "public class Foo {}"
     ) { s =>
       assert(s.messages("base/Bar.cls").isEmpty)
+      assert(s.apexDependencies(TypeNames.Page) == Set(TypeIdentifier(None, TypeName(Name("Bar")))))
       s.delete("base/A.page")
       assert(s.messages("base/Bar.cls").exists(_.contains("Unused class 'Bar'")))
     }

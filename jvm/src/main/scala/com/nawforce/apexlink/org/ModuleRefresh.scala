@@ -172,7 +172,8 @@ trait ModuleRefresh {
 
   private def visualforceControllers(td: DependentType): Set[TypeId] = {
     td match {
-      case _: PageDeclaration | _: ComponentDeclaration =>
+      case pages: PageDeclaration => pages.localControllerDependencies
+      case _: ComponentDeclaration =>
         val controllers = mutable.Set[TypeId]()
         td.gatherDependencies(controllers, apexOnly = true, outerTypesOnly = true, new TypeCache())
         controllers.toSet
