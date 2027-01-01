@@ -23,10 +23,10 @@ class PatternUtilsTest extends AnyFunSuite {
     assert(PatternUtils.replaceQuestionMarks("a?b?c") == "a[^/]b[^/]c")
   }
 
-  test("replaceQuestionMarks - not convert escaped ?") {
-    assert(PatternUtils.replaceQuestionMarks("file\\?.txt") == "file\\?.txt")
-    assert(PatternUtils.replaceQuestionMarks("\\?") == "\\?")
-    assert(PatternUtils.replaceQuestionMarks("a\\?b?c") == "a\\?b[^/]c")
+  test("replaceQuestionMarks - convert escaped ? as node-ignore does") {
+    assert(PatternUtils.replaceQuestionMarks("file\\?.txt") == "file\\[^/].txt")
+    assert(PatternUtils.replaceQuestionMarks("\\?") == "\\[^/]")
+    assert(PatternUtils.replaceQuestionMarks("a\\?b?c") == "a\\[^/]b[^/]c")
   }
 
   test("replaceQuestionMarks - handle empty and edge cases") {
@@ -52,6 +52,7 @@ class PatternUtilsTest extends AnyFunSuite {
 
   test("addStartingAnchor - handle trailing slash patterns correctly") {
     assert(PatternUtils.addStartingAnchor("temp", "temp/") == "^(?:.*\\/)?temp")
+    assert(PatternUtils.addStartingAnchor("a\\/temp\\/", "a/temp/") == "^a\\/temp\\/")
   }
 
   test("replaceTwoGlobstars - replace /**/ patterns") {
@@ -115,19 +116,19 @@ class PatternUtilsTest extends AnyFunSuite {
   }
 
   test("replaceUnescapePattern - replace \\\\\\\\ before metacharacters") {
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\$") == "\\\\$")
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\*") == "\\\\*")
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\+") == "\\\\+")
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\(") == "\\\\(")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\$") == "\\$")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\*") == "\\*")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\+") == "\\+")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\(") == "\\(")
   }
 
   test("replaceUnescapePattern - replace \\\\\\\\ before all metacharacters from node-ignore") {
     // Test all metacharacters from node-ignore regex: [$.|*+(){^]
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\.") == "\\\\.")
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\|") == "\\\\|")
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\)") == "\\\\)")
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\{") == "\\\\{")
-    assert(PatternUtils.replaceUnescapePattern("\\\\\\\\\\\\^") == "\\\\^")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\.") == "\\.")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\|") == "\\|")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\)") == "\\)")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\{") == "\\{")
+    assert(PatternUtils.replaceUnescapePattern("\\\\\\^") == "\\^")
   }
 
   test("replaceUnescapePattern - not replace \\\\\\\\ before non-metacharacters") {
@@ -136,18 +137,18 @@ class PatternUtilsTest extends AnyFunSuite {
   }
 
   test("replaceUnescapePattern - handle multiple patterns in string") {
-    val input  = "\\\\\\\\\\\\$test\\\\\\\\\\\\*end"
+    val input  = "\\\\\\$test\\\\\\*end"
     val result = PatternUtils.replaceUnescapePattern(input)
-    assert(result == "\\\\$test\\\\*end")
+    assert(result == "\\$test\\*end")
   }
 
   test("addEndingPattern - add $ for patterns ending with /") {
-    assert(PatternUtils.addEndingPattern("pattern") == "pattern$")
+    assert(PatternUtils.addEndingPattern("pattern\\/") == "pattern\\/$")
   }
 
-  test("addEndingPattern - add $ for other patterns not ending with *") {
-    assert(PatternUtils.addEndingPattern("pattern") == "pattern$")
-    assert(PatternUtils.addEndingPattern("test") == "test$")
+  test("addEndingPattern - allow a final / for other patterns not ending with *") {
+    assert(PatternUtils.addEndingPattern("pattern") == "pattern(?=$|\\/$)")
+    assert(PatternUtils.addEndingPattern("test") == "test(?=$|\\/$)")
   }
 
   test("addEndingPattern - not modify patterns ending with *") {
@@ -159,18 +160,18 @@ class PatternUtilsTest extends AnyFunSuite {
     assert(PatternUtils.addEndingPattern("") == "")
   }
 
-  test("replaceTrailingWildcard - replace trailing \\* with [^/]*(?=$|\\/)") {
-    assert(PatternUtils.replaceTrailingWildcard("pattern\\*") == "pattern[^/]*(?=$|\\/)")
+  test("replaceTrailingWildcard - replace trailing \\* with [^/]*(?=$|\\/$)") {
+    assert(PatternUtils.replaceTrailingWildcard("pattern\\*") == "pattern[^/]*(?=$|\\/$)")
   }
 
   test("replaceTrailingWildcard - handle ^ prefix correctly") {
     val result = PatternUtils.replaceTrailingWildcard("^\\*")
-    assert(result == "^[^/]+(?=$|\\/)")
+    assert(result == "^[^/]+(?=$|\\/$)")
   }
 
   test("replaceTrailingWildcard - handle \\/ prefix correctly") {
     val result = PatternUtils.replaceTrailingWildcard("prefix\\/\\*")
-    assert(result == "prefix\\/[^/]+(?=$|\\/)")
+    assert(result == "prefix\\/[^/]+(?=$|\\/$)")
   }
 
   test("replaceTrailingWildcard - not modify patterns not ending with \\*") {
@@ -195,10 +196,10 @@ class PatternUtilsTest extends AnyFunSuite {
   test("PatternUtils functions - handle escaped characters correctly throughout pipeline") {
     var result = "test\\?.\\*"
     result = PatternUtils.replaceQuestionMarks(result)
-    assert(result == "test\\?.\\*") // ? should remain escaped
+    assert(result == "test\\[^/].\\*") // Escaped ? is still replaced
 
     result = PatternUtils.replaceIntermediateWildcards(result)
-    assert(result == "test\\?.\\*") // * should not be replaced (escaped)
+    assert(result == "test\\[^/].\\*") // Final * is left for the trailing wildcard
   }
 
   test("PatternUtils complex negation patterns - handle classes/** pattern correctly") {

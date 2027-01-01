@@ -3,12 +3,19 @@
  */
 package com.nawforce.pkgforce.sfdx
 
+import scala.util.matching.Regex
+
 /** EXACT port of node-ignore 5.3.2 regex transformation using hybrid approach */
 object NodeIgnoreExact {
 
-  private val EMPTY  = ""
-  private val SPACE  = " "
-  private val ESCAPE = "\\\\"
+  private val EMPTY          = ""
+  private val SPACE          = " "
+  private val ESCAPE         = "\\"
+  private val METACHARACTERS = "\\$.|*+(){^"
+
+  /** The characters matched by \s in JavaScript, in Java it only matches the ASCII ones */
+  private[sfdx] val WHITESPACE =
+    "[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
 
   def makeRegex(pattern: String): String = {
     var source = pattern
@@ -20,65 +27,31 @@ object NodeIgnoreExact {
     source = source.replaceFirst("^\\uFEFF", EMPTY)
 
     // REPLACER 2: Trailing spaces
-    val trailingSpaceRegex = "((?:\\\\\\\\)*?)(\\\\?\\s+)$".r
+    val trailingSpaceRegex = s"((?:\\\\\\\\)*?)(\\\\?$WHITESPACE+)$$".r
     source = trailingSpaceRegex.replaceAllIn(
       source,
       m => {
         val m1 = m.group(1)
         val m2 = m.group(2)
-        m1 + (if (m2.indexOf('\\') == 0) SPACE else EMPTY)
+        Regex.quoteReplacement(m1 + (if (m2.indexOf('\\') == 0) SPACE else EMPTY))
       }
     )
 
     // REPLACER 3: Replace (\ ) with ' '
-    val escapeSpaceRegex = "(\\\\+?)\\s".r
+    val escapeSpaceRegex = s"(\\\\+?)$WHITESPACE".r
     source = escapeSpaceRegex.replaceAllIn(
       source,
       m => {
         val m1     = m.group(1)
         val length = m1.length
-        m1.substring(0, length - length % 2) + SPACE
+        Regex.quoteReplacement(m1.substring(0, length - length % 2) + SPACE)
       }
     )
 
     // REPLACER 4: Escape metacharacters
-    // Special handling: don't escape backslashes that are already escaping other characters
-    val result = new StringBuilder()
-    var i      = 0
-    while (i < source.length) {
-      val char = source.charAt(i)
-      char match {
-        case '\\' =>
-          // Check if this backslash is escaping another character
-          if (i + 1 < source.length) {
-            val nextChar = source.charAt(i + 1)
-            // If backslash is escaping a character that will be handled later (like ?), keep it as is
-            if (nextChar == '?') {
-              // Based on actual node-ignore behavior, \? doesn't create literal ?
-              // Instead, escape the backslash and let ? be processed as wildcard
-              result.append("\\\\\\\\")
-              result.append(nextChar)
-              i += 2
-            } else {
-              // Escape the backslash normally
-              result.append("\\\\\\\\")
-              result.append(nextChar)
-              i += 2
-            }
-          } else {
-            result.append("\\\\\\\\") // Escape lone backslash at end
-            i += 1
-          }
-        case '$' | '.' | '|' | '*' | '+' | '(' | ')' | '{' | '^' =>
-          result.append("\\")
-          result.append(char)
-          i += 1
-        case _ =>
-          result.append(char)
-          i += 1
-      }
+    source = source.flatMap { char =>
+      if (METACHARACTERS.indexOf(char.toInt) >= 0) s"$ESCAPE$char" else char.toString
     }
-    source = result.toString()
 
     // REPLACER 5: ? -> [^/] (CUSTOM IMPLEMENTATION)
     source = PatternUtils.replaceQuestionMarks(source)
@@ -91,8 +64,8 @@ object NodeIgnoreExact {
     source = source.replace("/", "\\/")
 
     // REPLACER 8: Leading **/ pattern
-    val leadingDoubleStarRegex = "^\\^?\\\\\\*\\\\\\*\\/".r
-    source = leadingDoubleStarRegex.replaceFirstIn(source, "^(?:.*\\/)?")
+    val leadingDoubleStarRegex = "^\\^*\\\\\\*\\\\\\*\\\\/".r
+    source = leadingDoubleStarRegex.replaceFirstIn(source, Regex.quoteReplacement("^(?:.*\\/)?"))
 
     // REPLACER 9: Starting replacer (CUSTOM IMPLEMENTATION)
     source = PatternUtils.addStartingAnchor(source, originalPattern)
@@ -107,34 +80,25 @@ object NodeIgnoreExact {
     source = PatternUtils.replaceUnescapePattern(source)
 
     // REPLACER 13: Unescape (second one)
-    source = source.replace("\\\\\\\\", ESCAPE)
+    source = source.replace("\\\\", ESCAPE)
 
     // REPLACER 14: Range notation [a-z]
-    // This is complex in node-ignore, implementing simplified version
-    // that should work for most common cases
-    val rangeRegex = "(\\\\)?\\[([^\\]]*?)(\\\\*)($|\\])".r
+    val rangeRegex = "(\\\\)?\\[([^\\]/]*?)(\\\\*)($|\\])".r
     source = rangeRegex.replaceAllIn(
       source,
       m => {
-        val leadEscape = Option(m.group(1)).getOrElse("")
-        val range      = m.group(2)
-        val endEscape  = m.group(3)
-        val close      = m.group(4)
+        val range     = m.group(2)
+        val endEscape = m.group(3)
+        val close     = m.group(4)
 
-        if (leadEscape == ESCAPE) {
-          // Escaped bracket
-          s"\\\\[$range${cleanRangeBackSlash(endEscape)}$close"
-        } else if (close == "]") {
-          if (endEscape.length % 2 == 0) {
-            // Valid range notation
+        Regex.quoteReplacement(
+          if (m.group(1) == ESCAPE)
+            s"\\[$range${cleanRangeBackSlash(endEscape)}$close"
+          else if (close == "]" && endEscape.length % 2 == 0)
             s"[${sanitizeRange(range)}$endEscape]"
-          } else {
-            // Invalid range notation
+          else
             "[]"
-          }
-        } else {
-          "[]"
-        }
+        )
       }
     )
 
@@ -144,20 +108,23 @@ object NodeIgnoreExact {
     // REPLACER 16: Trailing wildcard (CUSTOM IMPLEMENTATION)
     source = PatternUtils.replaceTrailingWildcard(source)
 
-    // node-ignore defaults to case-insensitive matching (like git ignore)
-    // Scala doesn't support JavaScript-style regex literals like /pattern/gi,
-    // so we use (?i) inline flag for case-insensitive matching
-    s"(?i)$source"
+    // node-ignore defaults to case-insensitive matching (like git ignore), for any alphabet.
+    // Scala.js does not support the Unicode flag with \b, so only use it when it is needed.
+    val isAscii         = source.forall(_ < 128)
+    val hasWordBoundary = source.contains("\\b") || source.contains("\\B")
+    val flags           = if (isAscii || hasWordBoundary) "(?i)" else "(?iu)"
+    flags + PatternUtils.toJavaSyntax(source)
   }
 
   private def cleanRangeBackSlash(endEscape: String): String = {
-    // Simplified implementation for cleaning backslashes in range notation
-    endEscape.replace("\\\\", "\\")
+    endEscape.substring(0, endEscape.length - endEscape.length % 2)
   }
 
+  /** Remove out of order ranges such as z-a, they match nothing but are not valid in a regex */
   private def sanitizeRange(range: String): String = {
-    // Simplified implementation for sanitizing range notation
-    // This handles basic cases and should work for most gitignore patterns
-    range.replace("\\\\", "\\")
+    "([0-z])-([0-z])".r.replaceAllIn(
+      range,
+      m => Regex.quoteReplacement(if (m.group(1) <= m.group(2)) m.matched else EMPTY)
+    )
   }
 }

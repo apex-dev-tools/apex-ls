@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A string with an invalid escape is now reported once, without the unrelated errors that used to
   follow it, and is still treated as a `String`. A string that is never closed is reported as
   "Unterminated string literal" rather than as an invalid escape (#624)
+- `.forceignore` rules, and `path` patterns in the `exclude` setting of `sfdx-project.json`, now give
+  the same results as the node-ignore 5.3.2 package. Check your rules when upgrading, as some
+  files may appear in or disappear from the analysis (#640):
+  - More files are ignored. A rule without a trailing slash, such as `node_modules`, `foo*` or
+    `a/b`, now also ignores everything inside a matching directory. `**/temp/` now also matches a
+    `temp` directory next to the `.forceignore` file, and a rule ending in `**` after other text, such
+    as `foo**`, now works
+  - Fewer files are ignored. `a/temp/` now only matches from the directory holding the
+    `.forceignore` file, so `b/a/temp` is included. Use `**/a/temp/` to match it at any depth
+  - A directory re-included by a rule with a trailing slash, such as `/*` followed by
+    `!/force-app/`, is now loaded
+  - `[^abc]` now matches one of `^`, `a`, `b` or `c`, as node-ignore has no negated ranges. It used
+    to match any other character
+  - Escapes such as `\*` now work, and a rule with an unclosed bracket or reversed range, such as
+    `foo[` or `[z-a]`, no longer stops the workspace loading. Any rule that is still invalid, such
+    as `[~-!]`, is skipped
 
 ### Removed
 
