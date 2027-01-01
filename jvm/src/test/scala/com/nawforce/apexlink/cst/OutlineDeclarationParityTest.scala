@@ -118,6 +118,18 @@ class OutlineDeclarationParityTest extends AnyFunSuite with TestHelper {
     }
   }
 
+  test("A trailing comma reports one load error when another field follows") {
+    val source = "public class Dummy {\n Integer a, ;\n Integer last;\n}"
+    withManualFlush {
+      FileSystemHelper.run(Map("Dummy.cls" -> source)) { root: PathLike =>
+        val org    = createOrg(root, Some("OutlineSingle"))
+        val issues = org.issues.issuesForFileInternal(root.join("Dummy.cls")).map(_.asString())
+        assert(issues.size == 1)
+        assert(issues.head.startsWith("Syntax: line 2 at 12: "))
+      }
+    }
+  }
+
   test("Uninitialized field lists accept whitespace and comments between names") {
     Seq(
       "Integer a, b;",
