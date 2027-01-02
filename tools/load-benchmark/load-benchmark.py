@@ -90,7 +90,8 @@ def parse_args(argv):
         "--block-prefetch-threads",
         default="",
         metavar="N",
-        help="threads used to parse method bodies ahead of validation, one of 0, 2 or 4",
+        help="threads used to parse method bodies ahead of validation, one of 0, 2 or 4 "
+        "(inherits the JVM setting when omitted)",
     )
     parser.add_argument(
         "--variant",

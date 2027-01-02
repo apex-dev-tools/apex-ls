@@ -86,7 +86,7 @@ class BlockPrefetchTest extends AnyFunSuite with TestHelper {
   }
 
   test("initial thread count is read from APEXLS_BLOCK_PREFETCH_THREADS") {
-    assert(ServerOps.initialBlockPrefetchThreads(None) == 0)
+    assert(ServerOps.initialBlockPrefetchThreads(None) == 4)
     assert(ServerOps.initialBlockPrefetchThreads(Some("0")) == 0)
     assert(ServerOps.initialBlockPrefetchThreads(Some("2")) == 2)
     assert(ServerOps.initialBlockPrefetchThreads(Some(" 4 ")) == 4)

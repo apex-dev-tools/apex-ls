@@ -73,7 +73,7 @@ object OPM {
     initWorkspace: Option[Workspace],
     private[nawforce] val unusedEnabled: Boolean = true,
     private[nawforce] val unusedOnError: Boolean = false,
-    private[nawforce] val blockPrefetchThreads: Int = 0
+    val blockPrefetchThreads: Int = ServerOps.getBlockPrefetchThreads
   ) extends Org
       with OrgTestClasses {
     // Acquire lock for all operations that may be impacted by refresh

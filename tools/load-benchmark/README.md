@@ -146,10 +146,11 @@ python3 tools/load-benchmark/load-benchmark.py --workspace WS --parallelism 1,2,
 ### Block prefetch
 
 `--block-prefetch-threads N` sets how many threads parse method bodies ahead of the sequential
-validation loop, one of the accepted counts, `0`, `2` or `4`. Any other value
-is refused here rather than silently ignored, and every result reports the count that was
-actually in force under `configuration.blockPrefetchThreads`, so a variant cannot claim a setting
-it did not have. To compare settings, interleave them:
+validation loop. Use `0` to disable, `2` for two threads, or `4` for four threads. Other values
+are rejected. Omitting the option inherits the JVM setting from `APEXLS_BLOCK_PREFETCH_THREADS`,
+which defaults to four threads starting in apex-ls 7.0.0. Every result reports the count the org
+used under `configuration.blockPrefetchThreads`. To compare off and on independently of the
+environment, pass both counts explicitly and interleave them:
 
 ```sh
 python3 tools/load-benchmark/load-benchmark.py --workspace WS \
@@ -213,7 +214,7 @@ them in VisualVM. The harness deliberately does not parse them.
 | `--logging` | `none` | `none`, `info`, `debug` or `trace`, anything above `none` distorts timings |
 | `--cache` | `off` | `off` for the cold headline, `on` to measure with a warm isolated cache |
 | `--parallelism LIST` | | one level, or a comma separated list producing one variant per level |
-| `--block-prefetch-threads N` | | `0`, `2` or `4` threads parsing method bodies ahead of validation |
+| `--block-prefetch-threads N` | JVM setting | `0`, `2` or `4` threads parsing method bodies ahead of validation |
 | `--variant LABEL:K=V,...` | | extra variant to interleave, keys `parser`, `unused`, `unusedOnError`, `logging`, `cache`, `parallelism`, `blockPrefetchThreads` |
 | `--heap SIZE` | `4g` | `-Xms` and `-Xmx`, recorded in the output |
 | `--java PATH` | `$JAVA_HOME/bin/java` | |
