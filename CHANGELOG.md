@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- JVM analysis now uses four threads by default to prefetch method bodies during cold loads.
+  This speeds up loading and increases peak heap and process memory. Set
+  `APEXLS_BLOCK_PREFETCH_THREADS=0` to turn prefetching off if the JVM is near its heap limit (#612).
 - Updated apex-parser to 6.0.0, which matches Salesforce more closely on strings and query
   values. Source that Salesforce rejects is now reported as a syntax error for a raw line break in
   an Apex string or `FIND` search string, a `'''` literal or a rejected escape in a SOQL or SOSL

@@ -103,6 +103,7 @@ object ServerOps {
     * Only 0, 2 or 4 are accepted. Parsing does not scale beyond a few threads, its per block cost
     * grows with concurrency, so higher counts spend CPU without shortening the load. Any other
     * value is ignored and the current setting is kept.
+    * The starting value is 4 unless configured through APEXLS_BLOCK_PREFETCH_THREADS.
     */
   def setBlockPrefetchThreads(threads: Int): Int = synchronized {
     val previous = blockPrefetchThreads
@@ -117,26 +118,26 @@ object ServerOps {
   }
 
   /** The starting process-wide prefetch thread count, taken from the
-    * APEXLS_BLOCK_PREFETCH_THREADS environment variable. Prefetching is off if it is unset or not
-    * one of [[validBlockPrefetchThreads]].
+    * APEXLS_BLOCK_PREFETCH_THREADS environment variable. An unset variable defaults to 4.
+    * An invalid value is logged at info level and falls back to 0.
     */
   private[nawforce] def initialBlockPrefetchThreads(value: Option[String]): Int = {
     value
       .map(v => {
         v.trim.toIntOption.filter(validBlockPrefetchThreads.contains).getOrElse {
           LoggerOps.info(
-            s"Ignoring APEXLS_BLOCK_PREFETCH_THREADS value '$v', expecting one of " +
+            s"Invalid APEXLS_BLOCK_PREFETCH_THREADS value '$v'. Disabling prefetching. Expected one of " +
               validBlockPrefetchThreads.mkString(", ")
           )
           0
         }
       })
-      .getOrElse(0)
+      .getOrElse(4)
   }
 
   /** Apply an optional per-open override and return the effective value as one atomic operation.
     * An absent override retains the current process-wide setting, which starts from
-    * APEXLS_BLOCK_PREFETCH_THREADS or zero.
+    * APEXLS_BLOCK_PREFETCH_THREADS and defaults to 4.
     */
   private[nawforce] def resolveBlockPrefetchThreads(threads: Option[Int]): Int = synchronized {
     threads.foreach(setBlockPrefetchThreads)

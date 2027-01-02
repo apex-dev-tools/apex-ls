@@ -14,6 +14,7 @@
 
 package io.github.apexdevtools.apexls
 
+import com.nawforce.apexlink.api.ServerOps
 import com.nawforce.runtime.FileSystemHelper
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -32,6 +33,7 @@ class LoadBenchmarkCommandTest extends AnyFunSuite with BatchCommandTestSupport 
 
   test("a load is measured with its full configuration, size profile and environment") {
     FileSystemHelper.runTempDir(files) { workspace =>
+      val inheritedPrefetchThreads = ServerOps.getBlockPrefetchThreads
       val invocation =
         invoke(
           workspace,
@@ -54,7 +56,7 @@ class LoadBenchmarkCommandTest extends AnyFunSuite with BatchCommandTestSupport 
       assert(!settings("unusedOnError").bool)
       assert(settings("logging").str == "none")
       assert(!settings("autoFlush").bool)
-      assert(settings("blockPrefetchThreads").num == 0)
+      assert(settings("blockPrefetchThreads").num == inheritedPrefetchThreads)
 
       assert(result("timings")("totalLoadMs").num > 0)
       assert(result("timings")("cacheFlushMs") == ujson.Null)
@@ -92,15 +94,16 @@ class LoadBenchmarkCommandTest extends AnyFunSuite with BatchCommandTestSupport 
 
   test("a requested block prefetch thread count is applied and reported back") {
     FileSystemHelper.runTempDir(files) { workspace =>
-      val invocation =
-        invoke(
+      Seq(0, 2, 4).foreach { threads =>
+        val invocation = invoke(
           workspace,
           "benchmark-load",
           cacheEnabled = false,
-          (configuration ++ Seq("--block-prefetch-threads", "2")): _*
+          (configuration ++ Seq("--block-prefetch-threads", threads.toString)): _*
         )
-      assert(invocation.status == 0)
-      assert(invocation.json("result")("configuration")("blockPrefetchThreads").num == 2)
+        assert(invocation.status == 0)
+        assert(invocation.json("result")("configuration")("blockPrefetchThreads").num == threads)
+      }
     }
   }
 

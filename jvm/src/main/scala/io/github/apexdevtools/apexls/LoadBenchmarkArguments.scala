@@ -160,8 +160,8 @@ private[apexls] object LoadBenchmarkArguments {
     }
   }
 
-  /** Only the counts ServerOps accepts, a rejected value would otherwise be silently ignored and
-    * the run reported as if it had been applied.
+  /** An omitted option inherits the process-wide ServerOps setting. An explicit count must be
+    * accepted by ServerOps so the benchmark measures the requested setting.
     */
   private def optionalBlockPrefetchThreads(
     values: Map[String, String]

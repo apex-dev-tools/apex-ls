@@ -108,8 +108,8 @@ private[apexls] object LoadBenchmarkCommand extends BatchCommand {
     val previousCollector = LoggerOps.setTimingCollector(Some(collector))
     try {
       ValidationStats.reset()
-      val start          = System.nanoTime()
-      val org            = Org.newOrg(workspace, openOptions(options, arguments))
+      val start = System.nanoTime()
+      val org   = Org.newOrg(workspace, openOptions(options, arguments)).asInstanceOf[OPM.OrgImpl]
       val totalLoadNanos = System.nanoTime() - start
       val validation     = ValidationStats.snapshot()
       if (org.getProjectConfig().isEmpty) {
@@ -123,7 +123,7 @@ private[apexls] object LoadBenchmarkCommand extends BatchCommand {
             totalLoadNanos = totalLoadNanos,
             cacheFlushNanos = flushCache(org, options),
             phases = collector.phases,
-            configuration = configurationOf(options, arguments),
+            configuration = configurationOf(options, arguments, org),
             parallelism = parallelismOf(arguments, collector),
             size = sizeOf(org),
             issues = issuesOf(org),
@@ -171,7 +171,8 @@ private[apexls] object LoadBenchmarkCommand extends BatchCommand {
 
   private def configurationOf(
     options: BatchOptions,
-    arguments: LoadBenchmarkArguments
+    arguments: LoadBenchmarkArguments,
+    org: OPM.OrgImpl
   ): LoadBenchmarkConfiguration = {
     LoadBenchmarkConfiguration(
       parser = ServerOps.getCurrentParser.toString,
@@ -183,7 +184,7 @@ private[apexls] object LoadBenchmarkCommand extends BatchCommand {
       unusedOnError = arguments.unusedOnError,
       logging = arguments.logging,
       autoFlush = ServerOps.isAutoFlushEnabled,
-      blockPrefetchThreads = ServerOps.getBlockPrefetchThreads
+      blockPrefetchThreads = org.blockPrefetchThreads
     )
   }
 
@@ -201,19 +202,16 @@ private[apexls] object LoadBenchmarkCommand extends BatchCommand {
     )
   }
 
-  /** The size profile needs the workspace indexes, which are not on the Org API. Org.newOrg
-    * always returns an OrgImpl, and this is a tool rather than published surface.
-    */
-  private def sizeOf(org: Org): LoadBenchmarkSize = {
-    val orgImpl   = org.asInstanceOf[OPM.OrgImpl]
-    val indexes   = orgImpl.workspace.deployOrderedIndexes.toSeq
+  /** The size profile needs the workspace indexes. */
+  private def sizeOf(org: OPM.OrgImpl): LoadBenchmarkSize = {
+    val indexes   = org.workspace.deployOrderedIndexes.toSeq
     val byNature  = Natures.map(nature => nature._1 -> controllingPaths(indexes, nature._2))
     val counts    = byNature.map(nature => nature._1 -> nature._2.size)
     val countOf   = counts.toMap
     val apexPaths = byNature.filter(nature => ApexSourceNatures.contains(nature._1)).flatMap(_._2)
 
     LoadBenchmarkSize(
-      packageCount = orgImpl.packages.length,
+      packageCount = org.packages.length,
       moduleCount = indexes.size,
       apexTypeCount = org.getTypeIdentifiers(apexOnly = true).length,
       apexClassFileCount = countOf.getOrElse("apex", 0),

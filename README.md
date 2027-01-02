@@ -250,10 +250,11 @@ follows the same compatibility and precedence rules described above.
 | Variable                        | Description                                                                                                                                                                                             |
 |---------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `APEXLINK_CACHE_DIR`            | Cache directory path, defaults to `$HOME/.apexlink_cache`. The `--cache-dir` option takes precedence.                                                                                                   |
-| `APEXLS_BLOCK_PREFETCH_THREADS` | Threads used to parse method bodies ahead of validation during a load: `0 (default) \| 2 \| 4`. Other values are ignored. JVM only. Prefetching makes cold loads faster at the cost of higher peak memory. |
+| `APEXLS_BLOCK_PREFETCH_THREADS` | JVM threads used to parse method bodies ahead of validation during a load. Use `0` to disable, `2` for two threads, or `4` (the default). Prefetching speeds up cold loads and increases peak memory. |
 
 `APEXLS_BLOCK_PREFETCH_THREADS` sets the starting value for every JVM entry point, including
-`Batch` and `CheckForIssues`. A thread count set through the API or the
+`Batch` and `CheckForIssues`. An unset or empty variable uses the default. An invalid value
+is logged at info level and disables prefetching. A thread count set through the API or the
 `benchmark-load` `--block-prefetch-threads` option takes precedence.
 
 ## Development
