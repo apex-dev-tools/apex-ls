@@ -17,7 +17,12 @@ import com.nawforce.apexlink.cst.AssignableSupport.{AssignableOptions, isAssigna
 import com.nawforce.apexlink.names.TypeNames.TypeNameUtils
 import com.nawforce.apexlink.names.{AuraEnabledTypes, TypeNames, XNames}
 import com.nawforce.apexlink.org.OPM
-import com.nawforce.apexlink.types.apex.{ApexClassDeclaration, ApexDeclaration, ApexMethodLike}
+import com.nawforce.apexlink.types.apex.{
+  ApexClassDeclaration,
+  ApexDeclaration,
+  ApexMethodLike,
+  FullDeclaration
+}
 import com.nawforce.apexlink.types.core.MethodDeclaration.emptyMethodDeclarations
 import com.nawforce.apexlink.types.core.{
   AnyReturnMethodDeclaration,
@@ -284,6 +289,8 @@ object MethodMap {
     var workingMap                     = createStartingWorkingMap(superClassMap)
     val (staticLocals, instanceLocals) = newMethods.partition(_.isStatic)
 
+    val recordShadows = shouldRecordShadows(td)
+
     // Add instance methods first with validation checks and reset of shadowing
     instanceLocals.foreach(method => {
       method match {
@@ -292,7 +299,7 @@ object MethodMap {
       }
       val errorCount = errors.length
       applyInstanceMethod(workingMap, td, method, errors).foreach(overriddenMethod => {
-        if (errors.length == errorCount) {
+        if (recordShadows && errors.length == errorCount) {
           method match {
             case am: ApexMethodLike => am.addShadow(overriddenMethod)
             case _                  => ()
@@ -318,7 +325,7 @@ object MethodMap {
 
     // For interfaces make sure we have all methods
     if (td.nature == INTERFACE_NATURE) {
-      interfaces.foreach(interface => mergeInterface(workingMap, interface))
+      interfaces.foreach(interface => mergeInterface(workingMap, interface, recordShadows))
     }
 
     // Add local statics, de-duped
@@ -454,6 +461,11 @@ object MethodMap {
       })
   }
 
+  private def shouldRecordShadows(td: TypeDeclaration): Boolean = td match {
+    case full: FullDeclaration => !full.isEditorDeclaration
+    case _                     => true
+  }
+
   private def isApexLocalMethod(td: TypeDeclaration, method: MethodDeclaration): Boolean = {
     (td, method) match {
       case (td: ApexClassDeclaration, method: ApexMethodLike) =>
@@ -486,7 +498,11 @@ object MethodMap {
     * @param workingMap map to add to
     * @param interface interface to process
     */
-  private def mergeInterface(workingMap: WorkingMap, interface: TypeDeclaration): Unit = {
+  private def mergeInterface(
+    workingMap: WorkingMap,
+    interface: TypeDeclaration,
+    recordShadows: Boolean
+  ): Unit = {
     // This should not be needed, but we can't type interfaces here due to platform types
     if (interface.nature != INTERFACE_NATURE)
       return
@@ -502,7 +518,7 @@ object MethodMap {
         val matched = methods.find(mapMethod => areSameMethodsIgnoringReturn(mapMethod, method))
         if (matched.isEmpty) {
           workingMap.put(key, method :: methods)
-        } else {
+        } else if (recordShadows) {
           matched.get match {
             case am: ApexMethodLike => am.addShadow(method)
             case _                  => ()
@@ -511,7 +527,9 @@ object MethodMap {
       })
 
     if (interface.isInstanceOf[ApexClassDeclaration] && interface.nature == INTERFACE_NATURE) {
-      interface.interfaceDeclarations.foreach(interface => mergeInterface(workingMap, interface))
+      interface.interfaceDeclarations.foreach(interface =>
+        mergeInterface(workingMap, interface, recordShadows)
+      )
     }
   }
 
@@ -567,7 +585,7 @@ object MethodMap {
                 isWarning = true
               )
             }
-            matched.addShadow(method)
+            if (shouldRecordShadows(from)) matched.addShadow(method)
           case Some(_) => ()
           case None =>
             val module = from.moduleDeclaration.get

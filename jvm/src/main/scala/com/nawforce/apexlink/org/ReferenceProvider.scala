@@ -36,7 +36,7 @@ trait Referenceable extends IdLocatable {
     * called from some part of the validation logic to establish the references.
     */
   def addReferencingLocation(referencingLocation: PathLocation): Unit = {
-    if (Referenceable.allowReferenceCollection) {
+    if (Referenceable.allowReferenceCollection && !OrgInfo.isEditorValidation) {
       if (referenceLocations == null) {
         referenceLocations = new SkinnySet[TargetLocation]()
       }

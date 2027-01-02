@@ -15,6 +15,7 @@
 package com.nawforce.apexlink.cst
 
 import com.nawforce.apexlink.finding.{RelativeTypeContext, RelativeTypeName}
+import com.nawforce.apexlink.org.OrgInfo
 import com.nawforce.apexlink.memory.SkinnySet
 import com.nawforce.apexlink.names.{AuraEnabledTypes, TypeNames}
 import com.nawforce.apexlink.types.apex.{
@@ -58,11 +59,10 @@ abstract class ClassBodyDeclaration(modifierResults: ModifierResults)
   }
 
   def setDepends(dependencies: SkinnySet[Dependent]): Unit = {
-    if (dependencies.isEmpty)
-      depends = None
-    else
-      depends = Some(dependencies)
-    propagateDependencies()
+    if (!OrgInfo.isEditorValidation) {
+      depends = Option.when(!dependencies.isEmpty)(dependencies)
+      propagateDependencies()
+    }
   }
 
   def collectDependencies(dependsOn: mutable.Set[Dependent]): Unit = {

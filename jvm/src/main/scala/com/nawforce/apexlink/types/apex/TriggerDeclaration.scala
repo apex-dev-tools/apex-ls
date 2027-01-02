@@ -191,10 +191,10 @@ final case class TriggerDeclaration(
       val resultMap   = mutable.Map[Location, ValidationResult]()
       val typeContext = new TypeVerifyContext(None, this, Some(resultMap), enablePlugins = false)
       val context     = new OuterScopeVerifyContext(typeContext, isStaticContext = false)
-      context.disableIssueReporting() {
-        block.foreach(block => {
-          block.verify(context)
-        })
+      OrgInfo.withEditorValidation {
+        context.disableIssueReporting() {
+          block.foreach(_.verify(context))
+        }
       }
       resultMap.toMap
     } catch {
